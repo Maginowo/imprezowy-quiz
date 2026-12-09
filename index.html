@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Imprezowy Quiz</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+<script src="questions.js"></script>
+</head>
+<body>
+
+<div id="banner" class="banner" hidden></div>
+
+<!-- ===================== EKRAN PROWADZĄCEGO ===================== -->
+<section id="h-lobby" class="screen" hidden>
+  <h1 id="quiz-title" class="title">Quiz</h1>
+  <div class="lobby">
+    <div class="card qr-card">
+      <div id="qr" class="qr"><div class="spinner"></div></div>
+      <div class="join-info">Zeskanuj kod telefonem<br>albo wejdź na: <b id="join-url">…</b></div>
+      <div class="room-code">Kod pokoju: <b id="room-code">…</b></div>
+      <div id="local-warn" class="warn" hidden></div>
+    </div>
+    <div class="card players-card">
+      <h2>Gracze: <span id="player-count">0</span></h2>
+      <ul id="player-list" class="player-list"><li class="empty">Czekamy na graczy…</li></ul>
+      <div class="settings">
+        <label>Tryb
+          <select id="mode">
+            <option value="mix">Quiz + Prawda/Fałsz</option>
+            <option value="quiz">Tylko Quiz</option>
+            <option value="tf">Tylko Prawda/Fałsz</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="shuffle" checked> Losowa kolejność</label>
+        <span id="q-count" class="muted"></span>
+      </div>
+      <button id="start-btn" class="btn big" disabled>Start ▶</button>
+    </div>
+  </div>
+  <div id="host-status" class="status"></div>
+</section>
+
+<section id="h-question" class="screen" hidden>
+  <div class="q-top">
+    <span id="q-num" class="pill"></span>
+    <span id="q-type" class="pill"></span>
+    <span id="answer-count" class="pill"></span>
+  </div>
+  <h1 id="q-text" class="q-text"></h1>
+  <div class="timer-row">
+    <div class="timer" id="timer">20</div>
+    <div class="timebar"><div id="timebar-fill"></div></div>
+  </div>
+  <div id="q-answers" class="answers"></div>
+  <div class="host-actions"><button id="skip-btn" class="btn">Pokaż odpowiedź</button></div>
+</section>
+
+<section id="h-board" class="screen" hidden>
+  <h1 class="title">Ranking</h1>
+  <ol id="board" class="board"></ol>
+  <div class="host-actions"><button id="next-btn" class="btn big">Następne pytanie ▶</button></div>
+</section>
+
+<section id="h-final" class="screen" hidden>
+  <h1 class="title">Koniec gry! 🎉</h1>
+  <div id="podium" class="podium"></div>
+  <ol id="final-list" class="board small"></ol>
+  <div class="host-actions"><button id="again-btn" class="btn">Zagraj jeszcze raz</button></div>
+</section>
+
+<!-- ===================== EKRAN GRACZA (TELEFON) ===================== -->
+<section id="p-join" class="screen" hidden>
+  <div class="card narrow">
+    <h1>Dołącz do gry</h1>
+    <p class="muted">Pokój <b id="p-code"></b></p>
+    <form id="join-form">
+      <input id="nick" maxlength="16" placeholder="Twój nick" autocomplete="off" required>
+      <button id="join-btn" class="btn big" type="submit">Wchodzę!</button>
+    </form>
+    <p id="join-error" class="error"></p>
+  </div>
+</section>
+
+<section id="p-wait" class="screen" hidden>
+  <div class="card narrow center">
+    <div id="p-name" class="p-name"></div>
+    <h2 id="wait-title">Jesteś w grze! 🎉</h2>
+    <p id="wait-text" class="muted">Patrz na duży ekran 👀</p>
+  </div>
+</section>
+
+<section id="p-question" class="screen" hidden>
+  <div id="p-qtext" class="p-qtext"></div>
+  <div id="p-answers" class="answers phone"></div>
+</section>
+
+<section id="p-result" class="screen" hidden>
+  <div class="card narrow center">
+    <div id="r-icon" class="r-icon"></div>
+    <h2 id="r-title"></h2>
+    <div id="r-points" class="r-points"></div>
+    <p id="r-extra" class="muted"></p>
+    <p id="r-score" class="r-score"></p>
+  </div>
+</section>
+
+<script src="app.js"></script>
+</body>
+</html>
