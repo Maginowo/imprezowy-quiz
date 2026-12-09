@@ -1,7 +1,15 @@
 # Imprezowy Quiz 🎉
 
 Gra w stylu teleturnieju: prowadzący otwiera stronę na laptopie lub TV, a goście skanują kod QR telefonem i odpowiadają.
-Tryby: **Quiz** (4 odpowiedzi) i **Prawda / Fałsz**.
+
+Typy pytań:
+- **Quiz**: 2–4 odpowiedzi.
+- **Prawda / Fałsz**.
+- **Wpisz odpowiedź**: gracz wpisuje tekst. Wielkość liter i polskie znaki nie mają znaczenia.
+- **Suwak**: gracz wybiera liczbę. Im bliżej poprawnej, tym więcej punktów.
+- **Układanka**: gracz układa elementy w dobrej kolejności.
+- **Chmura słów**: bez punktów. Powtarzające się słowa rosną. Prowadzący może kliknąć słowo, żeby je ukryć.
+- **Pytanie otwarte**: wszyscy piszą odpowiedź, potem głosują na najlepszą. Każdy głos daje 200 pkt.
 
 ## Publikacja na GitHub Pages (jednorazowo, ok. 5 minut)
 
@@ -16,8 +24,10 @@ Tryby: **Quiz** (4 odpowiedzi) i **Prawda / Fałsz**.
 
 1. Otwórz adres gry na komputerze podłączonym do TV lub rzutnika.
 2. Goście skanują kod QR, wpisują nick i pojawiają się na liście.
-3. Wybierz tryb (Quiz, Prawda/Fałsz albo oba) i kliknij **Start**.
+3. Zaznacz typy pytań, które chcesz w grze, i kliknij **Start**.
 4. Klawisz **Spacja** przechodzi dalej: pokazuje odpowiedź, ranking i następne pytanie.
+   Po każdej zmianie ekranu przyciski są przez chwilę zablokowane (pasek na przycisku), żeby nie pominąć niczego przypadkiem.
+5. Przycisk **„Zagraj jeszcze raz”** jest w lewym górnym rogu ekranu końcowego.
 
 Punkty: za dobrą odpowiedź od 500 do 1000 pkt. Im szybciej, tym więcej.
 

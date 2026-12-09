@@ -29,15 +29,12 @@
       <h2>Gracze: <span id="player-count">0</span></h2>
       <ul id="player-list" class="player-list"><li class="empty">Czekamy na graczy…</li></ul>
       <div class="settings">
-        <label>Tryb
-          <select id="mode">
-            <option value="mix">Quiz + Prawda/Fałsz</option>
-            <option value="quiz">Tylko Quiz</option>
-            <option value="tf">Tylko Prawda/Fałsz</option>
-          </select>
-        </label>
-        <label class="check"><input type="checkbox" id="shuffle" checked> Losowa kolejność</label>
-        <span id="q-count" class="muted"></span>
+        <div class="settings-title">Typy pytań</div>
+        <div id="type-filters" class="type-filters"></div>
+        <div class="settings-row">
+          <label class="check"><input type="checkbox" id="shuffle" checked> Losowa kolejność</label>
+          <span id="q-count" class="muted"></span>
+        </div>
       </div>
       <button id="start-btn" class="btn big" disabled>Start ▶</button>
     </div>
@@ -52,25 +49,26 @@
     <span id="answer-count" class="pill"></span>
   </div>
   <h1 id="q-text" class="q-text"></h1>
-  <div class="timer-row">
+  <div class="timer-row" id="timer-row">
     <div class="timer" id="timer">20</div>
     <div class="timebar"><div id="timebar-fill"></div></div>
   </div>
-  <div id="q-answers" class="answers"></div>
-  <div class="host-actions"><button id="skip-btn" class="btn">Pokaż odpowiedź</button></div>
+  <div id="q-body" class="q-body"></div>
+  <div class="host-actions"><button id="skip-btn" class="btn" data-host-action>Pokaż odpowiedź</button></div>
 </section>
 
 <section id="h-board" class="screen" hidden>
   <h1 class="title">Ranking</h1>
   <ol id="board" class="board"></ol>
-  <div class="host-actions"><button id="next-btn" class="btn big">Następne pytanie ▶</button></div>
+  <div class="host-actions"><button id="next-btn" class="btn big" data-host-action>Następne pytanie ▶</button></div>
 </section>
 
 <section id="h-final" class="screen" hidden>
+  <!-- celowo w lewym górnym rogu – daleko od przycisku "Dalej", żeby nie kliknąć przypadkiem -->
+  <div class="corner"><button id="again-btn" class="btn small" data-host-action>↺ Zagraj jeszcze raz</button></div>
   <h1 class="title">Koniec gry! 🎉</h1>
   <div id="podium" class="podium"></div>
   <ol id="final-list" class="board small"></ol>
-  <div class="host-actions"><button id="again-btn" class="btn">Zagraj jeszcze raz</button></div>
 </section>
 
 <!-- ===================== EKRAN GRACZA (TELEFON) ===================== -->
@@ -96,7 +94,7 @@
 
 <section id="p-question" class="screen" hidden>
   <div id="p-qtext" class="p-qtext"></div>
-  <div id="p-answers" class="answers phone"></div>
+  <div id="p-body" class="p-body"></div>
 </section>
 
 <section id="p-result" class="screen" hidden>
