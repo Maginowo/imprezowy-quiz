@@ -22,6 +22,13 @@ let TURN_ACTIVE = false;
 // Pobiera serwery TURN z Metered (jeśli skonfigurowano config.js). Przy błędzie gra działa dalej na samym STUN.
 async function loadIceServers() {
   const cfg = window.TURN_CONFIG || {};
+  // Wariant 1: gotowa lista serwerów wklejona z panelu Metered
+  if (Array.isArray(cfg.iceServers) && cfg.iceServers.length) {
+    PEER_OPTS.config.iceServers = PEER_OPTS.config.iceServers.concat(cfg.iceServers);
+    TURN_ACTIVE = cfg.iceServers.some((s) => /^turns?:/.test(String(s.urls)));
+    return;
+  }
+  // Wariant 2: pobranie serwerów przez API Metered (nazwa aplikacji + API Key)
   const app = String(cfg.meteredApp || '').trim().replace(/\.metered\.live.*$/, '').replace(/^https?:\/\//, '');
   const key = String(cfg.apiKey || '').trim();
   if (!app || !key) return;
@@ -537,6 +544,8 @@ function renderEnd(d) {
     return;
   }
   await loadIceServers();
+  // Test: ?relayonly=1 wymusza połączenie wyłącznie przez przekaźnik (do sprawdzenia, czy TURN działa)
+  if (new URLSearchParams(location.search).has('relayonly')) PEER_OPTS.config.iceTransportPolicy = 'relay';
   const room = new URLSearchParams(location.search).get('room');
   const relay = $('#relay-info');
   if (relay) relay.textContent = TURN_ACTIVE ? '🛰️ Przekaźnik włączony – działa też na danych komórkowych' : 'Bez przekaźnika – najlepiej grać w jednym Wi-Fi';
