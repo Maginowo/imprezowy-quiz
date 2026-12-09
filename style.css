@@ -195,8 +195,7 @@ body {
 
 /* chmura słów */
 .cloud { flex: 1; display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: 6px 22px; padding: 12px; min-height: 280px; }
-.cw { font-weight: 800; line-height: 1.1; cursor: pointer; transition: font-size .4s cubic-bezier(.2,1.6,.4,1); animation: pop .35s ease-out; }
-.cw:hover { text-decoration: line-through; opacity: .6; }
+.cw { font-weight: 800; line-height: 1.1; transition: font-size .4s cubic-bezier(.2,1.6,.4,1); animation: pop .35s ease-out; }
 .cw sup { font-size: .4em; opacity: .7; margin-left: 2px; }
 .cwc0 { color: #fff; } .cwc1 { color: #ffcf4a; } .cwc2 { color: #8fd3ff; }
 .cwc3 { color: #9ff0c2; } .cwc4 { color: #ffb3c1; } .cwc5 { color: #d8c2ff; }
@@ -314,3 +313,32 @@ textarea.ed-input { resize: vertical; }
 .ed-footer .btn.big { width: auto; }
 @media (max-width: 700px) { .ed-answers { grid-template-columns: 1fr; } }
 .pill:empty { display: none; }
+
+/* ---- poprawki: ankieta na telefonie, kropki suwaka, układanka z przeciąganiem ---- */
+.vote-btn.poll-btn { color: #fff; }
+.vote-btn.poll-btn.c0 { background: var(--c0); }
+.vote-btn.poll-btn.c1 { background: var(--c1); }
+.vote-btn.poll-btn.c2 { background: var(--c2); }
+.vote-btn.poll-btn.c3 { background: var(--c3); }
+
+.dot { cursor: help; width: 18px; height: 18px; margin: -9px 0 0 -9px; }
+.dot:hover { z-index: 5; transform: scale(1.4); opacity: 1; }
+.dot:hover::after {
+  content: attr(data-tip); position: absolute; bottom: 150%; left: 50%; transform: translateX(-50%) scale(.72);
+  background: #fff; color: var(--ink); padding: 6px 12px; border-radius: 8px; white-space: nowrap;
+  font-size: 22px; font-weight: 800; box-shadow: 0 4px 14px rgba(0,0,0,.35);
+}
+
+.order-drag { display: grid; grid-template-columns: 40px 1fr; gap: 10px; }
+.slot-nums, .drag-list { display: flex; flex-direction: column; gap: 10px; }
+.slot-num, .drag-item { height: 64px; }
+.slot-num { display: grid; place-items: center; border-radius: 12px; background: rgba(255,255,255,.18); font-size: 24px; font-weight: 900; }
+.drag-item {
+  display: flex; align-items: center; gap: 10px; padding: 0 14px; border-radius: 12px; color: #fff;
+  font-weight: 800; font-size: 18px; line-height: 1.15; box-shadow: 0 4px 0 rgba(0,0,0,.25);
+  touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; position: relative;
+}
+.drag-text { flex: 1; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.grip { font-size: 26px; opacity: .75; }
+.drag-item.dragging { z-index: 5; cursor: grabbing; box-shadow: 0 12px 24px rgba(0,0,0,.4); outline: 3px solid #fff; }
+.drag-list.locked .drag-item { opacity: .6; cursor: default; }

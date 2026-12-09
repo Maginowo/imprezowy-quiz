@@ -606,7 +606,7 @@ function renderHostQuestion(q) {
         + '<div class="sub-hint">Ułóż w dobrej kolejności na telefonie</div>';
       break;
     case 'cloud':
-      body.innerHTML = '<div id="cloud" class="cloud"></div><div class="sub-hint">Kliknij słowo, żeby je ukryć</div>';
+      body.innerHTML = '<div id="cloud" class="cloud"></div>';
       renderCloud();
       break;
     case 'open':
@@ -690,8 +690,6 @@ function renderCloud() {
       span = document.createElement('span');
       span.className = 'cw cwc' + ([...key].reduce((h, c) => h + c.charCodeAt(0), 0) % 6);
       span.dataset.k = key;
-      span.title = 'Kliknij, aby ukryć';
-      span.onclick = () => { w.hidden = true; renderCloud(); };
       el.appendChild(span);
     }
     span.innerHTML = esc(w.text) + (w.count > 1 ? `<sup>${w.count}</sup>` : '');
@@ -874,7 +872,7 @@ function renderReveal(q) {
       body.innerHTML = `<div class="reveal-main">${esc(`${fmt(q.correct)} ${q.unit}`.trim())}</div>
         <div class="track">
           <div class="band" style="left:${pct(lo)}%;width:${pct(hi) - pct(lo)}%"></div>
-          ${vals.map((v) => `<span class="dot" style="left:${pct(v)}%"></span>`).join('')}
+          ${answers.map((x) => `<span class="dot" style="left:${pct(x.a.value)}%" data-tip="${esc(x.p.name)}: ${esc(fmt(x.a.value))}"></span>`).join('')}
           <span class="target" style="left:${pct(q.correct)}%"></span>
         </div>
         <div class="track-labels"><span>${fmt(q.min)}</span><span>${fmt(q.max)}</span></div>
@@ -1031,7 +1029,9 @@ function playerInit(code) {
   P.id = sessionStorage.getItem('pq-id') || newId();
   sessionStorage.setItem('pq-id', P.id);
   $('#p-code').textContent = code;
-  $('#nick').value = localStorage.getItem('pq-name') || '';
+  // pole nicku zawsze puste (bez podpowiedzi przeglądarki i bez poprzednich wartości)
+  $('#nick').value = '';
+  setTimeout(() => { if (document.activeElement !== $('#nick')) $('#nick').value = ''; }, 300);
   show('p-join');
 
   $('#join-form').onsubmit = (e) => {
@@ -1039,7 +1039,6 @@ function playerInit(code) {
     const n = $('#nick').value.trim();
     if (!n) return;
     P.name = n;
-    localStorage.setItem('pq-name', n);
     $('#join-error').textContent = '';
     setJoinBusy(true);
     playerConnect();
@@ -1306,32 +1305,67 @@ function sliderForm(d, body) {
   upd();
 }
 
+// Układanka: elementy przeciąga się palcem/myszą między miejscami; numery miejsc są stałe po lewej
 function orderForm(d, body) {
-  let chosen = [];
-  const render = () => {
-    body.innerHTML = `<div class="order-pick">${d.items.map((it, k) => {
-      const pos = chosen.indexOf(it.id);
-      return `<button type="button" class="order-item c${k % 4} ${pos >= 0 ? 'picked' : ''}" data-id="${it.id}">
-          <span class="badge">${pos >= 0 ? pos + 1 : String.fromCharCode(65 + k)}</span>${esc(it.text)}</button>`;
-    }).join('')}</div>
-      <p class="form-info">Klikaj od pierwszego do ostatniego. Kliknij ponownie, żeby cofnąć.</p>
-      <div class="row"><button type="button" class="btn clear">Wyczyść</button>
-      <button type="button" class="btn big send" ${chosen.length === d.items.length ? '' : 'disabled'}>Wyślij</button></div>`;
-    body.querySelectorAll('.order-item').forEach((b) => {
-      b.onclick = () => {
-        const id = Number(b.dataset.id);
-        const pos = chosen.indexOf(id);
-        if (pos >= 0) chosen.splice(pos, 1); else chosen.push(id);
-        render();
-      };
-    });
-    body.querySelector('.clear').onclick = () => { chosen = []; render(); };
-    body.querySelector('.send').onclick = (e) => {
-      if (chosen.length !== d.items.length) return;
-      if (sendAnswer({ order: chosen.slice() })) e.target.disabled = true;
-    };
+  body.innerHTML = `<div class="order-drag">
+      <div class="slot-nums">${d.items.map((_, i) => `<div class="slot-num">${i + 1}</div>`).join('')}</div>
+      <div class="drag-list">${d.items.map((it, k) =>
+        `<div class="drag-item c${k % 4}" data-id="${it.id}"><span class="drag-text">${esc(it.text)}</span><span class="grip">⠿</span></div>`).join('')}</div>
+    </div>
+    <p class="form-info">Przeciągnij elementy na właściwe miejsca (1 = pierwszy).</p>
+    <button type="button" class="btn big send">Wyślij</button>`;
+  const list = body.querySelector('.drag-list');
+  let drag = null; // { el, startY, step, pointerId }
+  let locked = false;
+
+  const onMove = (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    e.preventDefault();
+    let dy = e.clientY - drag.startY;
+    let moved = false;
+    // pętla: szybki ruch może przesunąć element o kilka miejsc naraz
+    for (;;) {
+      const items = [...list.children];
+      const i = items.indexOf(drag.el);
+      if (dy > drag.step / 2 && i < items.length - 1) {
+        list.insertBefore(items[i + 1], drag.el);   // przesuń w dół
+        drag.startY += drag.step; dy -= drag.step; moved = true;
+      } else if (dy < -drag.step / 2 && i > 0) {
+        list.insertBefore(drag.el, items[i - 1]);   // przesuń w górę
+        drag.startY -= drag.step; dy += drag.step; moved = true;
+      } else break;
+    }
+    if (moved && navigator.vibrate) navigator.vibrate(10);
+    drag.el.style.transform = `translateY(${dy}px)`;
   };
-  render();
+  const onUp = (e) => {
+    if (!drag || (e && e.pointerId !== drag.pointerId)) return;
+    drag.el.classList.remove('dragging');
+    drag.el.style.transform = '';
+    drag = null;
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
+  };
+
+  list.querySelectorAll('.drag-item').forEach((el) => {
+    el.addEventListener('pointerdown', (e) => {
+      if (locked) return;
+      if (drag) onUp();
+      e.preventDefault();
+      const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+      drag = { el, startY: e.clientY, step: el.offsetHeight + gap, pointerId: e.pointerId };
+      el.classList.add('dragging');
+      window.addEventListener('pointermove', onMove, { passive: false });
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    });
+  });
+
+  body.querySelector('.send').onclick = (e) => {
+    const order = [...list.children].map((el) => Number(el.dataset.id));
+    if (sendAnswer({ order })) { e.target.disabled = true; locked = true; list.classList.add('locked'); }
+  };
 }
 
 function renderVote(d) {
