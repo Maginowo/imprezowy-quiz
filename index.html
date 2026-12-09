@@ -8,6 +8,7 @@
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 <script src="questions.js"></script>
+<script src="config.js"></script>
 </head>
 <body>
 
@@ -22,6 +23,7 @@
       <div class="join-info">Zeskanuj kod telefonem<br>albo wejdź na: <b id="join-url">…</b></div>
       <div class="room-code">Kod pokoju: <b id="room-code">…</b></div>
       <div id="local-warn" class="warn" hidden></div>
+      <div id="relay-info" class="muted relay"></div>
     </div>
     <div class="card players-card">
       <h2>Gracze: <span id="player-count">0</span></h2>

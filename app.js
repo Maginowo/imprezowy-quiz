@@ -17,6 +17,30 @@ const PEER_OPTS = {
   },
 };
 
+let TURN_ACTIVE = false;
+
+// Pobiera serwery TURN z Metered (jeśli skonfigurowano config.js). Przy błędzie gra działa dalej na samym STUN.
+async function loadIceServers() {
+  const cfg = window.TURN_CONFIG || {};
+  const app = String(cfg.meteredApp || '').trim().replace(/\.metered\.live.*$/, '').replace(/^https?:\/\//, '');
+  const key = String(cfg.apiKey || '').trim();
+  if (!app || !key) return;
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 6000);
+    const res = await fetch(`https://${app}.metered.live/api/v1/turn/credentials?apiKey=${encodeURIComponent(key)}`, { signal: ctrl.signal });
+    clearTimeout(t);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const servers = await res.json();
+    if (Array.isArray(servers) && servers.length) {
+      PEER_OPTS.config.iceServers = PEER_OPTS.config.iceServers.concat(servers);
+      TURN_ACTIVE = true;
+    }
+  } catch (e) {
+    console.warn('Nie udało się pobrać serwerów TURN – gra działa bez przekaźnika.', e);
+  }
+}
+
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function show(id) { document.querySelectorAll('.screen').forEach((el) => { el.hidden = el.id !== id; }); }
@@ -507,12 +531,15 @@ function renderEnd(d) {
 /* =========================================================
    START
    ========================================================= */
-(function main() {
+(async function main() {
   if (typeof Peer === 'undefined' || typeof qrcode === 'undefined') {
     document.body.innerHTML = '<div class="card narrow center" style="margin:20vh auto">Nie udało się wczytać bibliotek. Sprawdź internet i odśwież stronę.</div>';
     return;
   }
+  await loadIceServers();
   const room = new URLSearchParams(location.search).get('room');
+  const relay = $('#relay-info');
+  if (relay) relay.textContent = TURN_ACTIVE ? '🛰️ Przekaźnik włączony – działa też na danych komórkowych' : 'Bez przekaźnika – najlepiej grać w jednym Wi-Fi';
   if (room) playerInit(room.trim().toUpperCase());
   else hostInit();
 })();
