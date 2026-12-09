@@ -14,6 +14,13 @@
 
 <div id="banner" class="banner" hidden></div>
 
+<!-- pasek narzędzi prowadzącego w trakcie gry – lewy dolny róg, daleko od przycisku "Dalej" -->
+<div id="host-tools" class="host-tools" hidden>
+  <button id="pause-btn" class="btn tool" type="button">⏸ Pauza</button>
+  <button id="end-btn" class="btn tool" type="button">⏹ Zakończ grę</button>
+</div>
+<div id="pause-overlay" class="pause-overlay" hidden><div>⏸ Pauza</div><small>Kliknij „Wznów” albo naciśnij P</small></div>
+
 <!-- ===================== EKRAN PROWADZĄCEGO ===================== -->
 <section id="h-lobby" class="screen" hidden>
   <h1 id="quiz-title" class="title">Quiz</h1>
@@ -26,15 +33,19 @@
       <div id="relay-info" class="muted relay"></div>
     </div>
     <div class="card players-card">
-      <h2>Gracze: <span id="player-count">0</span></h2>
+      <h2>Gracze: <span id="player-count">0</span> <small class="muted kick-hint">(kliknij gracza, żeby go wyrzucić)</small></h2>
       <ul id="player-list" class="player-list"><li class="empty">Czekamy na graczy…</li></ul>
       <div class="settings">
-        <div class="settings-title">Typy pytań</div>
+        <div class="settings-row">
+          <div class="settings-title">Typy pytań</div>
+          <button id="edit-btn" class="btn small light" type="button">✏️ Edytuj pytania</button>
+        </div>
         <div id="type-filters" class="type-filters"></div>
         <div class="settings-row">
           <label class="check"><input type="checkbox" id="shuffle" checked> Losowa kolejność</label>
           <span id="q-count" class="muted"></span>
         </div>
+        <div id="q-source" class="muted small-text"></div>
       </div>
       <button id="start-btn" class="btn big" disabled>Start ▶</button>
     </div>
@@ -49,6 +60,7 @@
     <span id="answer-count" class="pill"></span>
   </div>
   <h1 id="q-text" class="q-text"></h1>
+  <img id="q-img" class="q-img" alt="" hidden>
   <div class="timer-row" id="timer-row">
     <div class="timer" id="timer">20</div>
     <div class="timebar"><div id="timebar-fill"></div></div>
@@ -69,6 +81,26 @@
   <h1 class="title">Koniec gry! 🎉</h1>
   <div id="podium" class="podium"></div>
   <ol id="final-list" class="board small"></ol>
+</section>
+
+<section id="h-editor" class="screen editor" hidden>
+  <div class="ed-bar">
+    <h1>✏️ Edytor pytań</h1>
+    <label class="ed-title-label">Tytuł gry <input id="ed-title" class="ed-input" maxlength="60"></label>
+    <div class="ed-actions">
+      <select id="ed-add-type" class="ed-input"></select>
+      <button id="ed-add" class="btn small" type="button">+ Dodaj pytanie</button>
+      <button id="ed-export" class="btn small light" type="button">⬇ Pobierz questions.js</button>
+      <label class="btn small light">⬆ Wczytaj plik<input id="ed-import" type="file" accept=".js,.json,text/javascript,application/json" hidden></label>
+      <button id="ed-reset" class="btn small light" type="button">↺ Przywróć z pliku na stronie</button>
+    </div>
+    <p class="ed-note">Zmiany zapisują się w tej przeglądarce. Żeby zostały na stałe dla wszystkich urządzeń – pobierz <b>questions.js</b> i podmień plik na GitHubie.</p>
+  </div>
+  <div id="ed-list" class="ed-list"></div>
+  <div class="ed-footer">
+    <button id="ed-cancel" class="btn light" type="button">Anuluj</button>
+    <button id="ed-save" class="btn big" type="button">✔ Zapisz i wróć</button>
+  </div>
 </section>
 
 <!-- ===================== EKRAN GRACZA (TELEFON) ===================== -->
@@ -107,6 +139,7 @@
   </div>
 </section>
 
+<script src="editor.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

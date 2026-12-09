@@ -9,7 +9,10 @@ const PREFIX = 'impreza-quiz-7f3k-';          // prefiks ID pokoju na publicznym
 const SHAPES = ['▲', '◆', '●', '■'];
 const COOLDOWN_MS = 1500;                      // blokada przycisków prowadzącego po każdej zmianie ekranu
 const FINAL_COOLDOWN_MS = 3000;                // dłuższa blokada na ekranie końcowym
-const VOTE_POINTS = 200;                       // punkty za każdy głos w pytaniu otwartym
+const VOTE_POINTS = 200;                       // pytanie otwarte (głosowanie): punkty za każdy głos
+const HOST_PICK_POINTS = 1000;                 // pytanie otwarte (wybór prowadzącego): punkty dla wybranych
+const STREAK_BONUS = 100;                      // bonus za każde kolejne trafienie z rzędu (max 5 × 100)
+const STREAK_TYPES = new Set(['quiz', 'tf', 'type', 'slider', 'order']);
 const PEER_OPTS = {
   debug: 1,
   config: {
@@ -26,8 +29,14 @@ const TYPES = {
   type:   { label: 'Wpisz odpowiedź', time: 30, scored: true },
   slider: { label: 'Suwak',           time: 25, scored: true },
   order:  { label: 'Układanka',       time: 40, scored: true },
+  poll:   { label: 'Ankieta',         time: 20, scored: false },
   cloud:  { label: 'Chmura słów',     time: 40, scored: false },
   open:   { label: 'Pytanie otwarte', time: 60, scored: true },
+};
+const OPEN_MODES = {
+  vote:  'głosowanie graczy',
+  host:  'wybiera prowadzący',
+  judge: 'prowadzący ocenia poprawność',
 };
 
 let TURN_ACTIVE = false;
@@ -35,13 +44,11 @@ let TURN_ACTIVE = false;
 // Pobiera serwery TURN (config.js). Przy błędzie gra działa dalej na samym STUN.
 async function loadIceServers() {
   const cfg = window.TURN_CONFIG || {};
-  // Wariant 1: gotowa lista serwerów wklejona z panelu Metered
   if (Array.isArray(cfg.iceServers) && cfg.iceServers.length) {
     PEER_OPTS.config.iceServers = PEER_OPTS.config.iceServers.concat(cfg.iceServers);
     TURN_ACTIVE = cfg.iceServers.some((s) => /^turns?:/.test(String(s.urls)));
     return;
   }
-  // Wariant 2: pobranie serwerów przez API Metered (nazwa aplikacji + API Key)
   const app = String(cfg.meteredApp || '').trim().replace(/\.metered\.live.*$/, '').replace(/^https?:\/\//, '');
   const key = String(cfg.apiKey || '').trim();
   if (!app || !key) return;
@@ -66,8 +73,8 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function show(id) { document.querySelectorAll('.screen').forEach((el) => { el.hidden = el.id !== id; }); }
 function banner(text) { const b = $('#banner'); b.textContent = text || ''; b.hidden = !text; }
-function answerClass(type, i) { return type === 'tf' ? (i === 0 ? 'c3' : 'c0') : 'c' + i; }
-function answerIcon(type, i) { return type === 'tf' ? (i === 0 ? '✔' : '✘') : SHAPES[i]; }
+function answerClass(type, i) { return type === 'tf' ? (i === 0 ? 'c3' : 'c0') : 'c' + (i % 4); }
+function answerIcon(type, i) { return type === 'tf' ? (i === 0 ? '✔' : '✘') : SHAPES[i % 4]; }
 function shuffleArr(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function cleanText(s, max) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, max); }
 // porównywanie tekstu: bez wielkości liter, polskich znaków, interpunkcji i nadmiarowych spacji
@@ -83,39 +90,70 @@ function plural(n, one, few, many) {
   return d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
 }
 function hint(icon, text) { return `<div class="hint"><div class="hint-icon">${icon}</div><div>${esc(text)}</div></div>`; }
+function typeLabel(q) { return TYPES[q.type].label + (q.double ? ' · ⭐ ×2' : ''); }
+
+function confetti(n) {
+  const colors = ['#e5484d', '#2f7de1', '#e3a008', '#1f9d63', '#ffffff', '#ffcf4a', '#d8c2ff'];
+  const box = document.createElement('div');
+  box.className = 'confetti';
+  for (let i = 0; i < (n || 150); i++) {
+    const s = document.createElement('i');
+    s.style.left = Math.random() * 100 + '%';
+    s.style.background = colors[i % colors.length];
+    s.style.animationDelay = Math.random() * 1.5 + 's';
+    s.style.animationDuration = 2.5 + Math.random() * 2.5 + 's';
+    s.style.setProperty('--x', Math.random() * 240 - 120 + 'px');
+    s.style.setProperty('--r', Math.random() * 1080 - 540 + 'deg');
+    box.appendChild(s);
+  }
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 7500);
+}
 
 /* =========================================================
    HOST
    ========================================================= */
 const H = {
-  peer: null, code: '', players: new Map(), qs: [], qi: -1, phase: 'lobby',
-  qStart: 0, timerId: null, wakeLock: null, readyAt: 0, armTimer: null,
-  cloud: new Map(), entries: [],
+  peer: null, code: '', players: new Map(), banned: new Set(), qs: [], qi: -1, phase: 'lobby',
+  t: null, timerId: null, paused: false, wakeLock: null, readyAt: 0, armTimer: null,
+  cloud: new Map(), entries: [], picked: new Set(), pollOptions: [],
 };
 const cur = () => H.qs[H.qi];
 
 function bad(raw, why) { console.warn('Pominięto pytanie (' + why + '):', raw); return null; }
 
-function normalizeQuestion(raw) {
+// Zamienia pytanie z pliku/edytora na wewnętrzny format. Zwraca null, gdy pytanie jest błędne.
+function normalizeQuestion(raw, quiz) {
+  quiz = quiz || getQuiz();
   const t = raw.type || 'quiz';
   const def = TYPES[t];
   if (!def) return bad(raw, 'nieznany typ');
-  const times = QUIZ.times || {};
-  const legacy = t === 'quiz' ? QUIZ.quizTime : t === 'tf' ? QUIZ.tfTime : undefined;
-  const q = { type: t, q: String(raw.q || ''), time: Number(raw.time || times[t] || legacy || def.time) };
+  const times = quiz.times || {};
+  const legacy = t === 'quiz' ? quiz.quizTime : t === 'tf' ? quiz.tfTime : undefined;
+  const q = {
+    type: t, q: String(raw.q || '').trim(),
+    time: Number(raw.time || times[t] || legacy || def.time),
+    read: Number(raw.read != null ? raw.read : (quiz.readTime != null ? quiz.readTime : 4)),
+    double: !!raw.double && def.scored,
+    image: raw.image ? String(raw.image).trim() : '',
+  };
+  if (!q.q) return bad(raw, 'brak treści pytania');
   switch (t) {
     case 'tf':
       q.answers = ['Prawda', 'Fałsz'];
-      q.correct = raw.correct ? 0 : 1;
+      q.correct = raw.correct === true || raw.correct === 'true' ? 0 : 1;
       break;
-    case 'quiz':
-      if (!Array.isArray(raw.answers) || raw.answers.length < 2) return bad(raw, 'brak odpowiedzi');
-      q.answers = raw.answers.slice(0, 4).map(String);
-      q.correct = Number(raw.correct);
-      if (!(q.correct >= 0 && q.correct < q.answers.length)) return bad(raw, 'zły numer poprawnej');
+    case 'quiz': {
+      if (!Array.isArray(raw.answers)) return bad(raw, 'brak odpowiedzi');
+      const list = raw.answers.slice(0, 4).map((a, i) => ({ a: String(a).trim(), i })).filter((x) => x.a);
+      if (list.length < 2) return bad(raw, 'za mało odpowiedzi');
+      q.answers = list.map((x) => x.a);
+      q.correct = list.findIndex((x) => x.i === Number(raw.correct));
+      if (q.correct < 0) return bad(raw, 'zły numer poprawnej');
       break;
+    }
     case 'type': {
-      const acc = [].concat(raw.accept != null ? raw.accept : (raw.answer != null ? raw.answer : [])).map(String).filter(Boolean);
+      const acc = [].concat(raw.accept != null ? raw.accept : (raw.answer != null ? raw.answer : [])).map((s) => String(s).trim()).filter(Boolean);
       if (!acc.length) return bad(raw, 'brak "accept"');
       q.accept = acc;
       q.acceptNorm = acc.map(norm);
@@ -126,43 +164,69 @@ function normalizeQuestion(raw) {
       if (!(max > min) || !Number.isFinite(c)) return bad(raw, 'zły zakres suwaka');
       q.min = min; q.max = max; q.correct = c;
       q.step = Number(raw.step) > 0 ? Number(raw.step) : 1;
-      q.margin = raw.margin != null ? Math.max(0, Number(raw.margin)) : Math.round((max - min) * 0.05 * 100) / 100;
+      q.margin = raw.margin != null && raw.margin !== '' ? Math.max(0, Number(raw.margin)) : Math.round((max - min) * 0.05 * 100) / 100;
       q.unit = raw.unit ? String(raw.unit) : '';
       break;
     }
     case 'order': {
-      if (!Array.isArray(raw.items) || raw.items.length < 2) return bad(raw, 'za mało elementów');
-      q.items = raw.items.slice(0, 6).map(String);
+      const items = (Array.isArray(raw.items) ? raw.items : []).map((s) => String(s).trim()).filter(Boolean).slice(0, 6);
+      if (items.length < 2) return bad(raw, 'za mało elementów');
+      q.items = items;
       let perm;
-      do { perm = shuffleArr([...q.items.keys()]); } while (perm.every((v, i) => v === i));
+      do { perm = shuffleArr([...items.keys()]); } while (perm.every((v, i) => v === i));
       q.perm = perm; // kolejność wyświetlania (pomieszana)
+      break;
+    }
+    case 'poll': {
+      q.players = !!raw.players;
+      q.answers = (Array.isArray(raw.answers) ? raw.answers : []).map((s) => String(s).trim()).filter(Boolean).slice(0, 12);
+      if (!q.players && q.answers.length < 2) return bad(raw, 'ankieta potrzebuje 2+ opcji albo players: true');
       break;
     }
     case 'cloud':
       q.max = Math.max(1, Math.min(5, Number(raw.max) || 1));
       break;
-    case 'open':
+    case 'open': {
+      q.mode = OPEN_MODES[raw.mode] ? raw.mode : 'vote';
       q.voteTime = Number(raw.voteTime || times.vote || 30);
+      const acc = [].concat(raw.accept != null ? raw.accept : []).map((s) => String(s).trim()).filter(Boolean);
+      q.acceptNorm = acc.map(norm);
+      q.answer = String(raw.answer || acc[0] || '').trim();
+      if (q.mode !== 'judge') q.double = !!raw.double;
       break;
+    }
   }
   return q;
 }
 
 function buildQuestions(types, shuffle) {
-  const qs = ((window.QUIZ && QUIZ.questions) || [])
+  const quiz = getQuiz();
+  const qs = (quiz.questions || [])
     .filter((r) => types.has(r.type || 'quiz'))
-    .map(normalizeQuestion).filter(Boolean);
+    .map((r) => normalizeQuestion(r, quiz)).filter(Boolean);
   return shuffle ? shuffleArr(qs) : qs;
 }
 
 function selectedTypes() { return new Set([...document.querySelectorAll('#type-filters input:checked')].map((i) => i.value)); }
 
 function renderTypeFilters() {
+  const prev = document.querySelectorAll('#type-filters input').length ? selectedTypes() : null;
   const counts = {};
-  ((window.QUIZ && QUIZ.questions) || []).forEach((r) => { const t = r.type || 'quiz'; if (TYPES[t]) counts[t] = (counts[t] || 0) + 1; });
+  (getQuiz().questions || []).forEach((r) => { const t = r.type || 'quiz'; if (TYPES[t]) counts[t] = (counts[t] || 0) + 1; });
   $('#type-filters').innerHTML = Object.keys(TYPES).filter((t) => counts[t]).map((t) =>
-    `<label class="check"><input type="checkbox" value="${t}" checked> ${TYPES[t].label} <span class="muted">(${counts[t]})</span></label>`).join('');
+    `<label class="check"><input type="checkbox" value="${t}" ${!prev || prev.has(t) ? 'checked' : ''}> ${TYPES[t].label} <span class="muted">(${counts[t]})</span></label>`).join('');
   $('#type-filters').onchange = updateQCount;
+}
+
+function refreshLobbyQuiz() {
+  const quiz = getQuiz();
+  $('#quiz-title').textContent = quiz.title || 'Quiz';
+  document.title = $('#quiz-title').textContent;
+  $('#q-source').textContent = isCustomQuiz()
+    ? '✏️ Pytania z edytora (zapisane w tej przeglądarce)'
+    : '📄 Pytania z pliku questions.js';
+  renderTypeFilters();
+  updateQCount();
 }
 
 /* ---- blokada przed przypadkowym podwójnym kliknięciem ---- */
@@ -175,24 +239,37 @@ function arm(ms) {
   H.armTimer = setTimeout(() => btns.forEach((b) => { b.disabled = false; b.classList.remove('cooling'); }), ms);
 }
 function ready() { return performance.now() >= H.readyAt; }
-function setPhase(ph, ms) { H.phase = ph; arm(ms); }
+function setPhase(ph, ms) {
+  H.phase = ph;
+  arm(ms);
+  const inGame = ['intro', 'question', 'vote', 'pick', 'reveal', 'board'].includes(ph);
+  $('#host-tools').hidden = !inGame;
+  $('#pause-btn').hidden = !['intro', 'question', 'vote'].includes(ph);
+  if (!['intro', 'question', 'vote'].includes(ph)) setPaused(false);
+}
 
 function hostInit() {
-  $('#quiz-title').textContent = (window.QUIZ && QUIZ.title) || 'Quiz';
-  document.title = $('#quiz-title').textContent;
   show('h-lobby');
   hostCreatePeer();
+  refreshLobbyQuiz();
 
-  renderTypeFilters();
-  updateQCount();
   $('#start-btn').onclick = startGame;
   $('#skip-btn').onclick = advance;
   $('#next-btn').onclick = advance;
   $('#again-btn').onclick = () => { if (ready()) backToLobby(); };
+  $('#pause-btn').onclick = () => setPaused(!H.paused);
+  $('#end-btn').onclick = endGameEarly;
+  $('#edit-btn').onclick = () => { if (H.phase === 'lobby') openEditor(); };
+  $('#player-list').onclick = (e) => {
+    const li = e.target.closest('li[data-id]');
+    if (li && H.phase === 'lobby') kickPlayer(li.dataset.id);
+  };
 
-  // Spacja / Enter = "dalej" (z tą samą blokadą co przyciski)
+  // Spacja / Enter = "dalej" (z tą samą blokadą co przyciski), P = pauza
   document.addEventListener('keydown', (e) => {
-    if ((e.key !== ' ' && e.key !== 'Enter') || /INPUT|SELECT|BUTTON|TEXTAREA/.test(e.target.tagName)) return;
+    if (/INPUT|SELECT|BUTTON|TEXTAREA/.test(e.target.tagName) || e.target.isContentEditable) return;
+    if (e.key === 'p' || e.key === 'P') { if (!$('#pause-btn').hidden && !$('#host-tools').hidden) setPaused(!H.paused); return; }
+    if (e.key !== ' ' && e.key !== 'Enter') return;
     e.preventDefault();
     if (H.phase === 'lobby') { if (!$('#start-btn').disabled) startGame(); } else advance();
   });
@@ -262,11 +339,12 @@ function hostOnData(conn, d) {
     const id = String(d.id || '').slice(0, 64);
     const name = String(d.name || '').trim().slice(0, 16);
     if (!id || !name) return;
+    if (H.banned.has(id)) { conn.send({ t: 'kicked' }); setTimeout(() => conn.close(), 500); return; }
     let p = H.players.get(id);
     if (!p) {
       const taken = [...H.players.values()].some((x) => x.name.toLowerCase() === name.toLowerCase());
       if (taken) { conn.send({ t: 'nameTaken' }); return; }
-      p = { id, name, score: 0, answers: {}, votes: {}, conn };
+      p = { id, name, score: 0, streak: 0, answers: {}, votes: {}, conn };
       H.players.set(id, p);
     } else {
       if (p.conn && p.conn !== conn) { try { p.conn.close(); } catch (e) { /* ignore */ } }
@@ -287,8 +365,7 @@ function hostOnData(conn, d) {
     if (H.phase !== 'question' || d.qi !== H.qi) return;
     const prev = p.answers[H.qi];
     if (prev && prev.done) return;
-    const elapsed = (performance.now() - H.qStart) / 1000;
-    const res = evaluate(cur(), d, elapsed, prev);
+    const res = evaluate(cur(), d, elapsedTime(), prev);
     if (!res) return;
     p.answers[H.qi] = res;
     p.score += res.pts || 0;
@@ -312,7 +389,8 @@ function hostOnData(conn, d) {
 
 // Ocena odpowiedzi – zwraca { done, correct, pts, ... } albo null, gdy odpowiedź jest niepoprawna technicznie
 function evaluate(q, d, elapsed, prev) {
-  const sp = speedPts(elapsed, q.time);
+  const mult = q.double ? 2 : 1;
+  const sp = speedPts(elapsed, q.time) * mult;
   switch (q.type) {
     case 'quiz':
     case 'tf': {
@@ -320,6 +398,11 @@ function evaluate(q, d, elapsed, prev) {
       if (!Number.isInteger(a) || a < 0 || a >= q.answers.length) return null;
       const ok = a === q.correct;
       return { done: true, a, correct: ok, pts: ok ? sp : 0 };
+    }
+    case 'poll': {
+      const a = Number(d.a);
+      if (!Number.isInteger(a) || a < 0 || a >= H.pollOptions.length) return null;
+      return { done: true, a, correct: false, pts: 0 };
     }
     case 'type': {
       const text = cleanText(d.text, 40);
@@ -357,7 +440,7 @@ function evaluate(q, d, elapsed, prev) {
     case 'open': {
       const text = cleanText(d.text, 80);
       if (!text) return null;
-      return { done: true, text, correct: false, pts: 0 };
+      return { done: true, text, correct: false, pts: 0, sp }; // punkty przyznawane po głosowaniu / ocenie
     }
   }
   return null;
@@ -375,19 +458,34 @@ function renderPlayers() {
   const ps = [...H.players.values()];
   $('#player-count').textContent = ps.length;
   list.innerHTML = ps.length
-    ? ps.map((p) => `<li class="${online(p) ? '' : 'offline'}">${esc(p.name)}</li>`).join('')
+    ? ps.map((p) => `<li data-id="${esc(p.id)}" class="${online(p) ? '' : 'offline'}" title="Kliknij, aby wyrzucić">${esc(p.name)}</li>`).join('')
     : '<li class="empty">Czekamy na graczy…</li>';
   $('#start-btn').disabled = !ps.length || !buildQuestions(selectedTypes(), false).length;
 }
 
+function kickPlayer(id) {
+  const p = H.players.get(id);
+  if (!p || !confirm(`Wyrzucić gracza „${p.name}”? Nie będzie mógł wrócić do tej gry.`)) return;
+  H.banned.add(id);
+  sendTo(p, { t: 'kicked' });
+  const c = p.conn;
+  setTimeout(() => { try { if (c) c.close(); } catch (e) { /* ignore */ } }, 500);
+  H.players.delete(id);
+  renderPlayers();
+}
+
 function syncPlayer(p) {
-  if (H.phase === 'lobby') sendTo(p, { t: 'lobby' });
-  else if (H.phase === 'question') {
+  const ph = H.phase;
+  if (ph === 'lobby' || ph === 'editor') sendTo(p, { t: 'lobby' });
+  else if (ph === 'intro') sendTo(p, introMsg());
+  else if (ph === 'question') {
     const a = p.answers[H.qi];
     sendTo(p, a && a.done ? { t: 'answered', done: true } : questionMsg(p));
-  } else if (H.phase === 'vote') sendTo(p, voteMsg(p));
-  else if (H.phase === 'reveal' || H.phase === 'board') sendTo(p, resultMsg(p));
-  else if (H.phase === 'end') sendTo(p, endMsg(p));
+  } else if (ph === 'vote') sendTo(p, voteMsg(p));
+  else if (ph === 'pick') sendTo(p, pickWaitMsg());
+  else if (ph === 'reveal' || ph === 'board') sendTo(p, resultMsg(p));
+  else if (ph === 'end') sendTo(p, endMsg(p));
+  if (H.paused) sendTo(p, { t: 'pause', on: true });
 }
 
 async function requestWakeLock() {
@@ -398,7 +496,7 @@ function startGame() {
   if (H.phase !== 'lobby' || !ready()) return;
   H.qs = buildQuestions(selectedTypes(), $('#shuffle').checked);
   if (!H.qs.length || !H.players.size) return;
-  H.players.forEach((p) => { p.score = 0; p.answers = {}; p.votes = {}; });
+  H.players.forEach((p) => { p.score = 0; p.streak = 0; p.answers = {}; p.votes = {}; });
   H.qi = -1;
   requestWakeLock();
   nextQuestion();
@@ -406,36 +504,64 @@ function startGame() {
 
 // "Dalej" – jeden przycisk / spacja przechodzi przez kolejne etapy
 function advance() {
-  if (!ready()) return;
+  if (!ready() || H.paused) return;
   const q = cur();
-  if (H.phase === 'question') { if (q.type === 'open') startVote(); else endQuestion(); }
-  else if (H.phase === 'vote') endQuestion();
+  if (H.phase === 'intro') beginAnswering();
+  else if (H.phase === 'question') { if (q.type === 'open') startSecondPhase(); else endQuestion(); }
+  else if (H.phase === 'vote' || H.phase === 'pick') endQuestion();
   else if (H.phase === 'reveal') { if (TYPES[q.type].scored) showBoard(); else nextQuestion(); }
   else if (H.phase === 'board') nextQuestion();
 }
 
-/* ---- timer ---- */
-function startTimer(sec, onEnd) {
+function endGameEarly() {
+  if (!['intro', 'question', 'vote', 'pick', 'reveal', 'board'].includes(H.phase)) return;
+  if (!confirm('Zakończyć grę teraz i pokazać wyniki końcowe?')) return;
+  showFinal();
+}
+
+/* ---- timer (z pauzą) ---- */
+function startTimer(sec, onEnd, onTick) {
   stopTimer();
-  const start = performance.now();
-  $('#timer-row').hidden = false;
+  H.t = { total: sec, left: sec, last: performance.now(), onEnd, onTick };
   const tick = () => {
-    const left = Math.max(0, sec - (performance.now() - start) / 1000);
-    $('#timer').textContent = Math.ceil(left);
-    $('#timebar-fill').style.width = (100 * left / sec) + '%';
-    $('#timer').classList.toggle('hurry', left <= 5);
-    if (left <= 0) { stopTimer(); onEnd(); }
+    const t = H.t;
+    const now = performance.now();
+    if (!H.paused) t.left = Math.max(0, t.left - (now - t.last) / 1000);
+    t.last = now;
+    if (t.onTick) t.onTick(t.left);
+    else {
+      $('#timer').textContent = Math.ceil(t.left);
+      $('#timebar-fill').style.width = (100 * t.left / t.total) + '%';
+      $('#timer').classList.toggle('hurry', t.left <= 5);
+    }
+    if (t.left <= 0) { stopTimer(); t.onEnd(); }
   };
   H.timerId = setInterval(tick, 100);
   tick();
 }
 function stopTimer() { clearInterval(H.timerId); H.timerId = null; }
+function elapsedTime() { return H.t ? H.t.total - H.t.left : 0; }
+
+function setPaused(on) {
+  if (H.paused === on) return;
+  H.paused = on;
+  $('#pause-overlay').hidden = !on;
+  $('#pause-btn').textContent = on ? '▶ Wznów' : '⏸ Pauza';
+  broadcast({ t: 'pause', on });
+  if (!on) updateAnswerCount(); // jeśli wszyscy odpowiedzieli w trakcie pauzy – przejdź dalej
+}
 
 /* ---- pytanie ---- */
+function introMsg() {
+  const q = cur();
+  return { t: 'intro', num: H.qi + 1, total: H.qs.length, type: q.type, label: typeLabel(q), q: q.q, image: q.image, left: H.t ? Math.ceil(H.t.left) : q.read };
+}
+
 function questionMsg(p) {
   const q = cur();
-  const m = { t: 'question', qi: H.qi, num: H.qi + 1, total: H.qs.length, type: q.type, q: q.q };
+  const m = { t: 'question', qi: H.qi, num: H.qi + 1, total: H.qs.length, type: q.type, label: typeLabel(q), q: q.q, image: q.image };
   if (q.type === 'quiz' || q.type === 'tf') m.answers = q.answers;
+  if (q.type === 'poll') m.answers = H.pollOptions;
   if (q.type === 'slider') Object.assign(m, { min: q.min, max: q.max, step: q.step, unit: q.unit });
   if (q.type === 'order') m.items = q.perm.map((id) => ({ id, text: q.items[id] }));
   if (q.type === 'cloud') {
@@ -443,6 +569,7 @@ function questionMsg(p) {
     m.max = q.max;
     m.sent = a && a.words ? a.words.length : 0;
   }
+  if (q.type === 'open') m.mode = q.mode;
   return m;
 }
 
@@ -462,6 +589,11 @@ function renderHostQuestion(q) {
     case 'tf':
       body.innerHTML = choiceGrid(q, false);
       break;
+    case 'poll':
+      body.innerHTML = `<div class="poll-list">${H.pollOptions.map((o, i) =>
+        `<div class="poll-opt ${answerClass('poll', i)}"><span class="shape">${answerIcon('poll', i)}</span>${esc(o)}</div>`).join('')}</div>`
+        + '<div class="sub-hint">Głosujcie na telefonach – tu nie ma złych odpowiedzi 😉</div>';
+      break;
     case 'type':
       body.innerHTML = hint('✍️', 'Wpisz odpowiedź na telefonie');
       break;
@@ -478,30 +610,68 @@ function renderHostQuestion(q) {
       renderCloud();
       break;
     case 'open':
-      body.innerHTML = hint('💡', 'Wpisz swoją odpowiedź na telefonie – potem wszyscy głosują na najlepszą!');
+      body.innerHTML = hint('💡', {
+        vote: 'Wpisz swoją odpowiedź na telefonie – potem wszyscy głosują na najlepszą!',
+        host: 'Wpisz swoją odpowiedź na telefonie – prowadzący wybierze najlepszą!',
+        judge: 'Wpisz odpowiedź na telefonie – prowadzący sprawdzi, kto ma rację!',
+      }[q.mode]);
       break;
   }
 }
 
+function setQuestionHeader(q) {
+  $('#q-num').textContent = `Pytanie ${H.qi + 1} / ${H.qs.length}`;
+  $('#q-type').textContent = typeLabel(q);
+  $('#q-type').classList.toggle('double', !!q.double);
+  $('#q-text').textContent = q.q;
+  const img = $('#q-img');
+  if (q.image) { img.src = q.image; img.hidden = false; } else { img.hidden = true; img.removeAttribute('src'); }
+}
+
 function nextQuestion() {
-  if (H.phase !== 'lobby' && H.phase !== 'board' && H.phase !== 'reveal') return;
+  if (!['lobby', 'board', 'reveal'].includes(H.phase)) return;
   H.qi++;
   if (H.qi >= H.qs.length) { showFinal(); return; }
   const q = cur();
   H.cloud = new Map();
   H.entries = [];
-  setPhase('question');
-  $('#q-num').textContent = `Pytanie ${H.qi + 1} / ${H.qs.length}`;
-  $('#q-type').textContent = TYPES[q.type].label;
-  $('#q-text').textContent = q.q;
-  renderHostQuestion(q);
-  $('#skip-btn').textContent = q.type === 'open' ? 'Przejdź do głosowania ▶' : 'Pokaż odpowiedź ▶';
-  show('h-question');
+  H.picked = new Set();
+  H.pollOptions = q.type === 'poll'
+    ? (q.players ? [...H.players.values()].map((p) => p.name).slice(0, 30) : q.answers)
+    : [];
+  setQuestionHeader(q);
+  $('#answer-count').textContent = '';
+  if (q.read > 0) {
+    // ekran "przygotuj się": samo pytanie + odliczanie, potem odpowiedzi
+    setPhase('intro');
+    $('#timer-row').hidden = true;
+    $('#q-body').innerHTML = `<div class="intro"><div class="intro-label">${q.double ? '⭐ Podwójne punkty! ⭐' : 'Przygotuj się…'}</div><div id="intro-count" class="intro-count"></div></div>`;
+    $('#skip-btn').textContent = 'Pokaż odpowiedzi ▶';
+    show('h-question');
+    startTimer(q.read, beginAnswering, (left) => {
+      const el = $('#intro-count');
+      if (el) el.textContent = Math.max(1, Math.ceil(left));
+    });
+    broadcast(introMsg());
+  } else {
+    show('h-question');
+    beginAnswering();
+  }
+}
 
-  H.qStart = performance.now();
+function beginAnswering() {
+  if (H.phase !== 'intro' && !(H.phase === 'board' || H.phase === 'reveal' || H.phase === 'lobby')) return;
+  stopTimer();
+  const q = cur();
+  setPhase('question');
+  $('#timer-row').hidden = false;
+  renderHostQuestion(q);
+  $('#skip-btn').textContent = q.type === 'open'
+    ? (q.mode === 'vote' ? 'Przejdź do głosowania ▶' : 'Pokaż odpowiedzi ▶')
+    : 'Pokaż odpowiedź ▶';
   broadcast((p) => questionMsg(p));
   updateAnswerCount();
-  startTimer(q.time, () => (q.type === 'open' ? startVote() : endQuestion()));
+  startTimer(q.time, () => (q.type === 'open' ? startSecondPhase() : endQuestion()));
 }
 
 /* ---- chmura słów ---- */
@@ -531,7 +701,7 @@ function renderCloud() {
   });
 }
 
-/* ---- pytanie otwarte: głosowanie ---- */
+/* ---- pytanie otwarte: głosowanie / wybór prowadzącego ---- */
 function canVote(p) { return H.entries.some((e) => e.pid !== p.id); }
 
 function voteMsg(p) {
@@ -543,22 +713,57 @@ function voteMsg(p) {
   };
 }
 
-function startVote() {
+function pickWaitMsg() {
+  return cur().mode === 'judge'
+    ? { t: 'wait', title: 'Prowadzący sprawdza odpowiedzi 🧐', text: 'Trzymaj kciuki!' }
+    : { t: 'wait', title: 'Prowadzący wybiera najlepszą 🤔', text: 'Trzymaj kciuki!' };
+}
+
+function startSecondPhase() {
   if (H.phase !== 'question') return;
   stopTimer();
+  const q = cur();
   const entries = [];
   H.players.forEach((p) => { const a = p.answers[H.qi]; if (a && a.text) entries.push({ pid: p.id, name: p.name, text: a.text, votes: 0 }); });
   H.entries = shuffleArr(entries);
-  if (H.entries.length < 2) { endQuestion(); return; }
-  setPhase('vote');
-  $('#q-type').textContent = 'Głosowanie 🗳️';
-  $('#q-body').innerHTML = `<div class="vote-list">${H.entries.map((e, i) =>
-    `<div class="vote-item"><span class="badge">${i + 1}</span>${esc(e.text)}</div>`).join('')}</div>`
-    + '<div class="sub-hint">Głosujcie na telefonach na najlepszą odpowiedź (nie można na swoją)</div>';
-  $('#skip-btn').textContent = 'Pokaż wyniki ▶';
-  broadcast(voteMsg);
-  updateAnswerCount();
-  startTimer(cur().voteTime, endQuestion);
+  $('#timer-row').hidden = true;
+
+  if (q.mode === 'vote') {
+    if (H.entries.length < 2) { endQuestion(); return; }
+    setPhase('vote');
+    $('#q-type').textContent = 'Głosowanie 🗳️';
+    $('#q-body').innerHTML = `<div class="vote-list">${H.entries.map((e, i) =>
+      `<div class="vote-item"><span class="badge">${i + 1}</span>${esc(e.text)}</div>`).join('')}</div>`
+      + '<div class="sub-hint">Głosujcie na telefonach na najlepszą odpowiedź (nie można na swoją)</div>';
+    $('#skip-btn').textContent = 'Pokaż wyniki ▶';
+    broadcast(voteMsg);
+    updateAnswerCount();
+    $('#timer-row').hidden = false;
+    startTimer(q.voteTime, endQuestion);
+    return;
+  }
+
+  // host / judge: prowadzący klika odpowiedzi
+  if (!H.entries.length) { endQuestion(); return; }
+  H.picked = new Set();
+  if (q.mode === 'judge') H.entries.forEach((e, i) => { if (q.acceptNorm.includes(norm(e.text))) H.picked.add(i); });
+  setPhase('pick');
+  $('#answer-count').textContent = `Odpowiedzi: ${H.entries.length}`;
+  $('#q-type').textContent = q.mode === 'judge' ? 'Ocena odpowiedzi 🧐' : 'Wybór prowadzącego 🤔';
+  const info = q.mode === 'judge'
+    ? 'Kliknij odpowiedzi, które są POPRAWNE' + (q.answer ? ` (wzorcowa: „${q.answer}”)` : '') + '. Pasujące do wzorca są już zaznaczone.'
+    : 'Kliknij najlepszą odpowiedź (możesz wybrać kilka). Autorzy dostaną punkty.';
+  $('#q-body').innerHTML = `<div class="sub-hint big">${esc(info)}</div><div id="pick-list" class="vote-list pick-list">${H.entries.map((e, i) =>
+    `<button type="button" class="vote-item pickable ${H.picked.has(i) ? 'picked' : ''}" data-i="${i}"><span class="badge">${i + 1}</span>${esc(e.text)}</button>`).join('')}</div>`;
+  $('#pick-list').onclick = (ev) => {
+    const b = ev.target.closest('[data-i]');
+    if (!b) return;
+    const i = Number(b.dataset.i);
+    if (H.picked.has(i)) H.picked.delete(i); else H.picked.add(i);
+    b.classList.toggle('picked', H.picked.has(i));
+  };
+  $('#skip-btn').textContent = 'Zatwierdź i pokaż ▶';
+  broadcast(pickWaitMsg());
 }
 
 function isDone(p) {
@@ -578,8 +783,8 @@ function updateAnswerCount() {
   if (relevant.length > 0 && done >= relevant.length) {
     const ph = H.phase, qi = H.qi;
     setTimeout(() => {
-      if (H.phase !== ph || H.qi !== qi) return;
-      if (ph === 'question' && cur().type === 'open') startVote(); else endQuestion();
+      if (H.phase !== ph || H.qi !== qi || H.paused) return;
+      if (ph === 'question' && cur().type === 'open') startSecondPhase(); else endQuestion();
     }, 700);
   }
 }
@@ -597,6 +802,7 @@ function correctText(q) {
     case 'type': return q.accept[0];
     case 'slider': return `${fmt(q.correct)} ${q.unit}`.trim();
     case 'order': return q.items.join(' → ');
+    case 'open': return q.mode === 'judge' ? q.answer : '';
     default: return '';
   }
 }
@@ -605,13 +811,26 @@ function resultMsg(p) {
   const q = cur();
   const a = p.answers[H.qi];
   const m = {
-    t: 'result', type: q.type, scored: TYPES[q.type].scored,
-    answered: !!a, correct: !!(a && a.correct), pts: a ? a.pts || 0 : 0,
-    score: p.score, rank: rankOf(p), of: H.players.size, correctText: correctText(q), extra: '',
+    t: 'result', type: q.type, mode: q.mode, scored: TYPES[q.type].scored, double: !!q.double,
+    answered: !!a, correct: !!(a && a.correct), pts: a ? a.pts || 0 : 0, bonus: a ? a.bonus || 0 : 0,
+    streak: p.streak || 0, score: p.score, rank: rankOf(p), of: H.players.size, correctText: correctText(q), extra: '',
   };
   if (q.type === 'slider' && a) m.extra = `Twoja odpowiedź: ${fmt(a.value)} (różnica ${fmt(a.diff)})`;
   if (q.type === 'open') m.votes = a ? a.votes || 0 : 0;
+  if (q.type === 'poll' && a) m.extra = `Twój głos: ${H.pollOptions[a.a]}`;
   return m;
+}
+
+function bars(options, counts, highlightMax) {
+  const max = Math.max(1, ...counts);
+  const top = Math.max(...counts);
+  const order = options.map((o, i) => i).sort((x, y) => counts[y] - counts[x]);
+  return `<div class="bars">${order.map((i) => `
+    <div class="bar-row ${highlightMax && counts[i] === top && top > 0 ? 'winner' : ''}">
+      <div class="bar-label">${highlightMax && counts[i] === top && top > 0 ? '👑 ' : ''}${esc(options[i])}</div>
+      <div class="bar-track"><div class="bar-fill ${answerClass('poll', i)}" style="width:${(100 * counts[i] / max)}%"></div></div>
+      <div class="bar-count">${counts[i]}</div>
+    </div>`).join('')}</div>`;
 }
 
 function renderReveal(q) {
@@ -623,6 +842,12 @@ function renderReveal(q) {
       const counts = q.answers.map(() => 0);
       answers.forEach(({ a }) => { counts[a.a]++; });
       body.innerHTML = choiceGrid(q, true, counts);
+      break;
+    }
+    case 'poll': {
+      const counts = H.pollOptions.map(() => 0);
+      answers.forEach(({ a }) => { counts[a.a]++; });
+      body.innerHTML = bars(H.pollOptions, counts, true) + `<div class="stats">Głosów: ${answers.length}</div>`;
       break;
     }
     case 'type': {
@@ -666,42 +891,78 @@ function renderReveal(q) {
     case 'cloud':
       renderCloud();
       break;
-    case 'open': {
-      if (H.entries.length < 2) {
-        body.innerHTML = hint('🤷', 'Za mało odpowiedzi, żeby głosować.')
-          + H.entries.map((e) => `<div class="open-item"><div class="open-text">${esc(e.text)}</div><div class="open-meta">${esc(e.name)}</div></div>`).join('');
-        break;
-      }
-      const list = H.entries.slice().sort((x, y) => y.votes - x.votes);
-      const top = list[0].votes;
-      body.innerHTML = `<div class="open-results">${list.map((e) => `
-        <div class="open-item ${top > 0 && e.votes === top ? 'winner' : ''}">
-          <div class="open-text">${top > 0 && e.votes === top ? '🏆 ' : ''}${esc(e.text)}</div>
-          <div class="open-meta">${esc(e.name)} · ${e.votes} ${plural(e.votes, 'głos', 'głosy', 'głosów')}</div>
-        </div>`).join('')}</div>`;
+    case 'open':
+      body.innerHTML = renderOpenReveal(q);
       break;
-    }
   }
 }
 
+function renderOpenReveal(q) {
+  if (!H.entries.length) return hint('🤷', 'Nikt nie odpowiedział.');
+  const item = (e, cls, prefix, meta) => `
+    <div class="open-item ${cls}">
+      <div class="open-text">${prefix}${esc(e.text)}</div>
+      <div class="open-meta">${esc(e.name)}${meta ? ' · ' + meta : ''}</div>
+    </div>`;
+  if (q.mode === 'vote') {
+    if (H.entries.length < 2) return hint('🤷', 'Za mało odpowiedzi, żeby głosować.') + H.entries.map((e) => item(e, '', '', '')).join('');
+    const list = H.entries.slice().sort((x, y) => y.votes - x.votes);
+    const top = list[0].votes;
+    return `<div class="open-results">${list.map((e) => {
+      const win = top > 0 && e.votes === top;
+      return item(e, win ? 'winner' : '', win ? '🏆 ' : '', `${e.votes} ${plural(e.votes, 'głos', 'głosy', 'głosów')}`);
+    }).join('')}</div>`;
+  }
+  const list = H.entries.map((e, i) => ({ e, on: H.picked.has(i) })).sort((x, y) => y.on - x.on);
+  const head = q.mode === 'judge' && q.answer ? `<div class="reveal-main">✔ ${esc(q.answer)}</div>` : '';
+  return head + `<div class="open-results">${list.map(({ e, on }) => item(e,
+    on ? (q.mode === 'judge' ? 'right' : 'winner') : (q.mode === 'judge' ? 'wrongans' : ''),
+    on ? (q.mode === 'judge' ? '✔ ' : '🏆 ') : (q.mode === 'judge' ? '✘ ' : ''), '')).join('')}</div>`
+    + (q.mode === 'judge' ? `<div class="stats">Poprawnie: ${H.picked.size} / ${H.entries.length}</div>` : '');
+}
+
+function finalizeOpen(q) {
+  const mult = q.double ? 2 : 1;
+  H.entries.forEach((e, i) => {
+    const p = H.players.get(e.pid);
+    const a = p && p.answers[H.qi];
+    if (!a) return;
+    if (q.mode === 'vote') {
+      a.votes = e.votes;
+      a.pts = e.votes * VOTE_POINTS * mult;
+      a.correct = e.votes > 0;
+    } else if (q.mode === 'host') {
+      a.correct = H.picked.has(i);
+      a.pts = a.correct ? HOST_PICK_POINTS * mult : 0;
+    } else {
+      a.correct = H.picked.has(i);
+      a.pts = a.correct ? a.sp : 0;
+    }
+    p.score += a.pts;
+  });
+}
+
+function applyStreaks(q) {
+  if (!(STREAK_TYPES.has(q.type) || (q.type === 'open' && q.mode === 'judge'))) return;
+  H.players.forEach((p) => {
+    const a = p.answers[H.qi];
+    if (a && a.correct) {
+      p.streak = (p.streak || 0) + 1;
+      const bonus = Math.min(p.streak - 1, 5) * STREAK_BONUS;
+      if (bonus) { a.bonus = bonus; a.pts += bonus; p.score += bonus; }
+    } else p.streak = 0;
+  });
+}
+
 function endQuestion() {
-  if (H.phase !== 'question' && H.phase !== 'vote') return;
+  if (!['question', 'vote', 'pick'].includes(H.phase)) return;
   stopTimer();
   const q = cur();
-  if (q.type === 'open') {
-    H.entries.forEach((e) => {
-      const p = H.players.get(e.pid);
-      const a = p && p.answers[H.qi];
-      if (!a) return;
-      a.votes = e.votes;
-      a.pts = e.votes * VOTE_POINTS;
-      a.correct = e.votes > 0;
-      p.score += a.pts;
-    });
-  }
+  if (q.type === 'open') finalizeOpen(q);
+  applyStreaks(q);
   setPhase('reveal');
   $('#timer-row').hidden = true;
-  $('#q-type').textContent = TYPES[q.type].label;
+  $('#q-type').textContent = typeLabel(q);
   renderReveal(q);
   const last = H.qi >= H.qs.length - 1;
   $('#skip-btn').textContent = TYPES[q.type].scored ? 'Ranking ▶' : (last ? 'Wyniki końcowe 🏆' : 'Następne pytanie ▶');
@@ -709,6 +970,7 @@ function endQuestion() {
 }
 
 function sortedPlayers() { return [...H.players.values()].sort((a, b) => b.score - a.score); }
+function streakTag(p) { return p.streak >= 2 ? ` <span class="streak">🔥${p.streak}</span>` : ''; }
 
 function showBoard() {
   if (H.phase !== 'reveal') return;
@@ -716,7 +978,7 @@ function showBoard() {
   $('#board').innerHTML = sortedPlayers().slice(0, 5).map((p) => {
     const r = p.answers[H.qi];
     const delta = r && r.pts ? `<span class="delta">+${r.pts}</span>` : '';
-    return `<li><span class="rank">${rankOf(p)}</span><span class="name">${esc(p.name)}</span>${delta}<span class="score">${p.score}</span></li>`;
+    return `<li><span class="rank">${rankOf(p)}</span><span class="name">${esc(p.name)}${streakTag(p)}</span>${delta}<span class="score">${p.score}</span></li>`;
   }).join('');
   const last = H.qi >= H.qs.length - 1;
   $('#next-btn').textContent = last ? 'Wyniki końcowe 🏆' : 'Następne pytanie ▶';
@@ -740,6 +1002,7 @@ function showFinal() {
   $('#final-list').innerHTML = ps.slice(3).map((p) =>
     `<li><span class="rank">${rankOf(p)}</span><span class="name">${esc(p.name)}</span><span class="score">${p.score}</span></li>`).join('');
   show('h-final');
+  setTimeout(() => confetti(180), 700);
   broadcast(endMsg);
 }
 
@@ -747,8 +1010,8 @@ function backToLobby() {
   if (H.phase !== 'end') return;
   setPhase('lobby');
   H.qi = -1;
-  H.players.forEach((p, id) => { if (!online(p)) H.players.delete(id); else { p.score = 0; p.answers = {}; p.votes = {}; } });
-  renderPlayers();
+  H.players.forEach((p, id) => { if (!online(p)) H.players.delete(id); else { p.score = 0; p.streak = 0; p.answers = {}; p.votes = {}; } });
+  refreshLobbyQuiz();
   show('h-lobby');
   broadcast({ t: 'lobby' });
 }
@@ -756,7 +1019,7 @@ function backToLobby() {
 /* =========================================================
    GRACZ (telefon)
    ========================================================= */
-const P = { code: '', id: '', name: '', peer: null, conn: null, joined: false, connecting: false, retryTimer: null, qi: -1, q: null };
+const P = { code: '', id: '', name: '', peer: null, conn: null, joined: false, kicked: false, connecting: false, retryTimer: null, qi: -1, q: null, introTimer: null };
 
 function newId() {
   return (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
@@ -783,7 +1046,7 @@ function playerInit(code) {
   };
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && P.joined && !(P.conn && P.conn.open)) playerConnect();
+    if (document.visibilityState === 'visible' && P.joined && !P.kicked && !(P.conn && P.conn.open)) playerConnect();
   });
 }
 
@@ -794,6 +1057,7 @@ function setJoinBusy(b) {
 
 function playerConnect() {
   clearTimeout(P.retryTimer);
+  if (P.kicked) return;
   if (P.conn && P.conn.open) { P.conn.send({ t: 'join', id: P.id, name: P.name }); return; }
   if (P.connecting) return;
   P.connecting = true;
@@ -819,7 +1083,7 @@ function playerConnect() {
     });
     conn.on('data', playerOnData);
     conn.on('close', () => {
-      if (P.conn === conn) { P.conn = null; if (P.joined) scheduleRetry(); }
+      if (P.conn === conn) { P.conn = null; if (P.joined && !P.kicked) scheduleRetry(); }
     });
   };
 
@@ -844,12 +1108,14 @@ function playerFail(msg) {
 }
 
 function scheduleRetry() {
+  if (P.kicked) return;
   banner('Rozłączono – ponowne łączenie…');
   clearTimeout(P.retryTimer);
   P.retryTimer = setTimeout(playerConnect, 2000);
 }
 
 function wait(title, text) {
+  clearInterval(P.introTimer);
   $('#wait-title').textContent = title;
   $('#wait-text').textContent = text;
   show('p-wait');
@@ -863,6 +1129,13 @@ function playerOnData(d) {
       $('#join-error').textContent = 'Ten nick jest już zajęty – wybierz inny.';
       show('p-join');
       break;
+    case 'kicked':
+      P.kicked = true;
+      P.joined = false;
+      banner('');
+      wait('Usunięto Cię z gry 🚪', 'Prowadzący wyrzucił Cię z tej rozgrywki.');
+      $('#p-name').textContent = '';
+      break;
     case 'welcome':
       P.joined = true;
       $('#p-name').textContent = d.name;
@@ -870,6 +1143,12 @@ function playerOnData(d) {
       break;
     case 'lobby':
       wait('Jesteś w grze! 🎉', 'Czekaj, aż prowadzący zacznie. Patrz na duży ekran 👀');
+      break;
+    case 'pause':
+      banner(d.on ? '⏸ Pauza – czas stoi' : '');
+      break;
+    case 'intro':
+      renderIntro(d);
       break;
     case 'question':
       renderPlayerQuestion(d);
@@ -903,10 +1182,29 @@ function sendAnswer(payload) {
   return true;
 }
 
+function qHeader(d) {
+  return `<span class="muted">${d.num}/${d.total} · ${esc(d.label || TYPES[d.type].label)}</span><br>${esc(d.q)}`
+    + (d.image ? `<img class="p-img" src="${esc(d.image)}" alt="">` : '');
+}
+
+function renderIntro(d) {
+  $('#p-qtext').innerHTML = qHeader(d);
+  let left = d.left || 3;
+  $('#p-body').innerHTML = `<div class="intro"><div class="intro-label">Przygotuj się…</div><div class="intro-count">${left}</div></div>`;
+  clearInterval(P.introTimer);
+  P.introTimer = setInterval(() => {
+    left = Math.max(1, left - 1);
+    const el = $('#p-body .intro-count');
+    if (el) el.textContent = left; else clearInterval(P.introTimer);
+  }, 1000);
+  show('p-question');
+}
+
 function renderPlayerQuestion(d) {
+  clearInterval(P.introTimer);
   P.qi = d.qi;
   P.q = d;
-  $('#p-qtext').innerHTML = `<span class="muted">${d.num}/${d.total} · ${esc(TYPES[d.type].label)}</span><br>${esc(d.q)}`;
+  $('#p-qtext').innerHTML = qHeader(d);
   const body = $('#p-body');
   switch (d.type) {
     case 'quiz':
@@ -915,6 +1213,17 @@ function renderPlayerQuestion(d) {
         <button class="ans ${answerClass(d.type, i)}" data-i="${i}">
           <span class="shape">${answerIcon(d.type, i)}</span><span class="txt">${esc(txt)}</span>
         </button>`).join('')}</div>`;
+      const btns = body.querySelectorAll('button');
+      btns.forEach((btn) => {
+        btn.onclick = () => {
+          if (sendAnswer({ a: Number(btn.dataset.i) })) btns.forEach((b) => { b.disabled = true; });
+        };
+      });
+      break;
+    }
+    case 'poll': {
+      body.innerHTML = `<div class="vote-buttons">${d.answers.map((txt, i) =>
+        `<button class="vote-btn poll-btn ${answerClass('poll', i)}" data-i="${i}"><span class="shape">${answerIcon('poll', i)}</span>${esc(txt)}</button>`).join('')}</div>`;
       const btns = body.querySelectorAll('button');
       btns.forEach((btn) => {
         btn.onclick = () => {
@@ -1026,6 +1335,7 @@ function orderForm(d, body) {
 }
 
 function renderVote(d) {
+  clearInterval(P.introTimer);
   P.qi = d.qi;
   $('#p-qtext').innerHTML = `<span class="muted">Głosowanie 🗳️ – wybierz najlepszą</span><br>${esc(d.q)}`;
   const body = $('#p-body');
@@ -1054,26 +1364,43 @@ function setResult(cls, icon, title, points, extra, score) {
 }
 
 function renderResult(d) {
+  clearInterval(P.introTimer);
   const score = `Wynik: ${d.score} pkt · Miejsce ${d.rank} z ${d.of}`;
+  const streak = d.streak >= 2 ? `🔥 Seria ${d.streak}!` + (d.bonus ? ` (+${d.bonus} bonus)` : '') : '';
+  const dbl = d.double ? '⭐ Podwójne punkty' : '';
   if (d.type === 'cloud') {
     setResult('neutral', '☁️', d.answered ? 'Dzięki!' : 'Czas minął!', '', 'Zobacz chmurę na dużym ekranie 👀', score);
     return;
   }
-  if (d.type === 'open') {
+  if (d.type === 'poll') {
+    setResult('neutral', '🗳️', d.answered ? 'Głos policzony!' : 'Czas minął!', '', [d.extra, 'Wyniki na dużym ekranie 👀'].filter(Boolean).join(' · '), score);
+    return;
+  }
+  if (d.type === 'open' && d.mode === 'vote') {
     if (!d.answered) setResult('bad', '⏰', 'Bez odpowiedzi', '', '', score);
-    else if (d.votes > 0) setResult('good', '🏆', `${d.votes} ${plural(d.votes, 'głos', 'głosy', 'głosów')}!`, '+' + d.pts, 'Ludziom się podobało!', score);
+    else if (d.votes > 0) setResult('good', '🏆', `${d.votes} ${plural(d.votes, 'głos', 'głosy', 'głosów')}!`, '+' + d.pts, [dbl, 'Ludziom się podobało!'].filter(Boolean).join(' · '), score);
     else setResult('neutral', '😅', 'Tym razem bez głosów', '', '', score);
     return;
   }
-  const extra = d.correct ? d.extra : [d.extra, 'Poprawna odpowiedź: ' + d.correctText].filter(Boolean).join(' · ');
+  if (d.type === 'open' && d.mode === 'host') {
+    if (!d.answered) setResult('bad', '⏰', 'Bez odpowiedzi', '', '', score);
+    else if (d.correct) setResult('good', '🏆', 'Prowadzący wybrał Twoją odpowiedź!', '+' + d.pts, dbl, score);
+    else setResult('neutral', '😅', 'Tym razem bez wygranej', '', 'Prowadzący wybrał inną odpowiedź', score);
+    return;
+  }
+  const extraParts = [d.extra];
+  if (!d.correct && d.correctText) extraParts.push('Poprawna odpowiedź: ' + d.correctText);
+  if (d.correct) extraParts.push(streak, dbl);
   setResult(d.correct ? 'good' : 'bad',
     d.correct ? '✔' : (d.answered ? '✘' : '⏰'),
     d.correct ? 'Dobrze!' : (d.answered ? 'Niestety źle' : 'Czas minął!'),
-    d.correct ? '+' + d.pts : '', extra, score);
+    d.correct ? '+' + d.pts : '', extraParts.filter(Boolean).join(' · '), score);
 }
 
 function renderEnd(d) {
+  clearInterval(P.introTimer);
   setResult('good', ['🥇', '🥈', '🥉'][d.rank - 1] || '🎉', 'Koniec gry!', `Miejsce ${d.rank} z ${d.of}`, '', `Wynik końcowy: ${d.score} pkt`);
+  if (d.rank <= 3) confetti(d.rank === 1 ? 140 : 70);
 }
 
 /* =========================================================
