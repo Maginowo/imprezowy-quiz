@@ -342,3 +342,12 @@ textarea.ed-input { resize: vertical; }
 .grip { font-size: 26px; opacity: .75; }
 .drag-item.dragging { z-index: 5; cursor: grabbing; box-shadow: 0 12px 24px rgba(0,0,0,.4); outline: 3px solid #fff; }
 .drag-list.locked .drag-item { opacity: .6; cursor: default; }
+
+/* ---- chmura poczekalni ---- */
+.lobby-cloud { flex: 1; min-height: 160px; background: linear-gradient(135deg, #3b1a8f, #6a2fc4); border-radius: 14px; gap: 4px 18px; }
+.lobby-cloud .cloud-empty { color: #cfc4f5; font-size: 20px; text-align: center; }
+.lobby-cloud { overflow: hidden; }
+.lobby-cloud { align-content: safe center; }
+#lobby-words .big-input { border: 3px solid #d9d0f5; background: #f6f3ff; color: var(--ink); border-radius: 12px; }
+#lobby-words .big-input:focus { border-color: #7b4dff; outline: none; }
+#lobby-words .form-info { color: #7a6f99; }

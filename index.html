@@ -35,6 +35,7 @@
     <div class="card players-card">
       <h2>Gracze: <span id="player-count">0</span> <small class="muted kick-hint">(kliknij gracza, żeby go wyrzucić)</small></h2>
       <ul id="player-list" class="player-list"><li class="empty">Czekamy na graczy…</li></ul>
+      <div id="lobby-cloud" class="cloud lobby-cloud"></div>
       <div class="settings">
         <div class="settings-row">
           <div class="settings-title">Typy pytań</div>
@@ -121,6 +122,11 @@
     <div id="p-name" class="p-name"></div>
     <h2 id="wait-title">Jesteś w grze! 🎉</h2>
     <p id="wait-text" class="muted">Patrz na duży ekran 👀</p>
+    <form id="lobby-words" class="text-form" hidden>
+      <input id="lobby-word" class="big-input" maxlength="30" placeholder="Wpisz słowo" autocomplete="off" autocorrect="off" enterkeyhint="send">
+      <button class="btn big" type="submit">Dodaj ☁️</button>
+      <p id="lobby-words-info" class="form-info">Możesz dodać ile chcesz słów.</p>
+    </form>
   </div>
 </section>
 

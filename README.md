@@ -24,6 +24,7 @@ Każde pytanie może mieć **⭐ podwójne punkty**, **zdjęcie** i własny czas
 
 1. Otwórz adres gry na komputerze podłączonym do TV lub rzutnika.
 2. Goście skanują kod QR, wpisują nick i pojawiają się na liście. Kliknięcie gracza w lobby go wyrzuca.
+   Czekając na start, gracze mogą wpisywać dowolnie dużo słów do **chmury poczekalni** na ekranie głównym.
 3. Zaznacz typy pytań, które chcesz w grze, i kliknij **Start**.
 4. Przed każdym pytaniem jest odliczanie, żeby wszyscy zdążyli je przeczytać.
 5. Klawisz **Spacja** przechodzi dalej. Po każdej zmianie ekranu przyciski są przez chwilę zablokowane (pasek na przycisku), żeby nie pominąć niczego przypadkiem.

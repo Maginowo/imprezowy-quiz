@@ -116,7 +116,7 @@ function confetti(n) {
 const H = {
   peer: null, code: '', players: new Map(), banned: new Set(), qs: [], qi: -1, phase: 'lobby',
   t: null, timerId: null, paused: false, wakeLock: null, readyAt: 0, armTimer: null,
-  cloud: new Map(), entries: [], picked: new Set(), pollOptions: [],
+  cloud: new Map(), lobbyCloud: new Map(), entries: [], picked: new Set(), pollOptions: [],
 };
 const cur = () => H.qs[H.qi];
 
@@ -252,6 +252,7 @@ function hostInit() {
   show('h-lobby');
   hostCreatePeer();
   refreshLobbyQuiz();
+  renderLobbyCloud();
 
   $('#start-btn').onclick = startGame;
   $('#skip-btn').onclick = advance;
@@ -372,6 +373,22 @@ function hostOnData(conn, d) {
     sendTo(p, { t: 'answered', done: res.done, n: res.words ? res.words.length : 0 });
     if (cur().type === 'cloud') renderCloud();
     updateAnswerCount();
+    return;
+  }
+
+  if (d.t === 'lobbyWord') {
+    // chmura poczekalni: bez limitu słów, tylko krótka przerwa przeciw zalewaniu
+    if (H.phase !== 'lobby' && H.phase !== 'editor') return;
+    const now = Date.now();
+    if (now - (p.lastWord || 0) < 600) return;
+    const text = cleanText(d.text, 30).toLowerCase();
+    const key = norm(text);
+    if (!key) return;
+    p.lastWord = now;
+    const w = H.lobbyCloud.get(key);
+    if (w) w.count++; else H.lobbyCloud.set(key, { text, count: 1, hidden: false });
+    renderLobbyCloud();
+    sendTo(p, { t: 'lobbyWordOk' });
     return;
   }
 
@@ -675,12 +692,15 @@ function beginAnswering() {
 }
 
 /* ---- chmura słów ---- */
-function renderCloud() {
-  const el = $('#cloud');
+function renderLobbyCloud() {
+  renderCloud($('#lobby-cloud'), H.lobbyCloud, 'Czekając na start, wpisujcie słowa na telefonach – powtarzające się rosną ✍️', 64, 40);
+}
+
+function renderCloud(el = $('#cloud'), map = H.cloud, emptyText = 'Czekamy na słowa…', maxPx = 96, limit = Infinity) {
   if (!el) return;
-  const words = [...H.cloud.entries()].filter(([, w]) => !w.hidden).sort((a, b) => b[1].count - a[1].count);
+  const words = [...map.entries()].filter(([, w]) => !w.hidden).sort((a, b) => b[1].count - a[1].count).slice(0, limit);
   const empty = el.querySelector('.cloud-empty');
-  if (!words.length) { if (!empty) el.innerHTML = '<div class="cloud-empty">Czekamy na słowa…</div>'; return; }
+  if (!words.length) { if (!empty) el.innerHTML = `<div class="cloud-empty">${emptyText}</div>`; return; }
   if (empty) empty.remove();
   const keep = new Set(words.map(([k]) => k));
   el.querySelectorAll('.cw').forEach((s) => { if (!keep.has(s.dataset.k)) s.remove(); });
@@ -693,7 +713,7 @@ function renderCloud() {
       el.appendChild(span);
     }
     span.innerHTML = esc(w.text) + (w.count > 1 ? `<sup>${w.count}</sup>` : '');
-    span.style.fontSize = Math.min(96, 22 + (w.count - 1) * 14) + 'px';
+    span.style.fontSize = Math.min(maxPx, 22 + (w.count - 1) * 14) + 'px';
     // największe słowa na środku, mniejsze na zmianę po bokach
     span.style.order = 1000 + (rank % 2 === 0 ? -rank : rank);
   });
@@ -1010,6 +1030,7 @@ function backToLobby() {
   H.qi = -1;
   H.players.forEach((p, id) => { if (!online(p)) H.players.delete(id); else { p.score = 0; p.streak = 0; p.answers = {}; p.votes = {}; } });
   refreshLobbyQuiz();
+  renderLobbyCloud();
   show('h-lobby');
   broadcast({ t: 'lobby' });
 }
@@ -1042,6 +1063,19 @@ function playerInit(code) {
     $('#join-error').textContent = '';
     setJoinBusy(true);
     playerConnect();
+  };
+
+  // chmura poczekalni: dowolnie wiele słów
+  $('#lobby-words').onsubmit = (e) => {
+    e.preventDefault();
+    const input = $('#lobby-word');
+    const text = input.value.trim();
+    if (!text) return;
+    if (!(P.conn && P.conn.open)) { banner('Brak połączenia – spróbuj za chwilę'); return; }
+    P.conn.send({ t: 'lobbyWord', text });
+    if (navigator.vibrate) navigator.vibrate(20);
+    input.value = '';
+    input.focus();
   };
 
   document.addEventListener('visibilitychange', () => {
@@ -1113,8 +1147,9 @@ function scheduleRetry() {
   P.retryTimer = setTimeout(playerConnect, 2000);
 }
 
-function wait(title, text) {
+function wait(title, text, lobby = false) {
   clearInterval(P.introTimer);
+  $('#lobby-words').hidden = !lobby;
   $('#wait-title').textContent = title;
   $('#wait-text').textContent = text;
   show('p-wait');
@@ -1141,7 +1176,11 @@ function playerOnData(d) {
       setJoinBusy(false);
       break;
     case 'lobby':
-      wait('Jesteś w grze! 🎉', 'Czekaj, aż prowadzący zacznie. Patrz na duży ekran 👀');
+      wait('Jesteś w grze! 🎉', 'Czekając na start, wpisuj słowa do chmury na dużym ekranie 👀', true);
+      break;
+    case 'lobbyWordOk':
+      P.lobbySent = (P.lobbySent || 0) + 1;
+      $('#lobby-words-info').textContent = 'Dodane słowa: ' + P.lobbySent;
       break;
     case 'pause':
       banner(d.on ? '⏸ Pauza – czas stoi' : '');
