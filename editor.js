@@ -27,7 +27,7 @@ const ED_DEFAULTS = {
   type:   () => ({ type: 'type', q: '', accept: [] }),
   slider: () => ({ type: 'slider', q: '', min: 0, max: 100, correct: 50, margin: 5 }),
   order:  () => ({ type: 'order', q: '', items: ['', '', '', ''] }),
-  poll:   () => ({ type: 'poll', q: 'Kto z nas…?', players: true }),
+  poll:   () => ({ type: 'poll', q: 'Kto z nas…?', who: 'guests' }),
   cloud:  () => ({ type: 'cloud', q: '', max: 1 }),
   open:   () => ({ type: 'open', q: '', mode: 'vote' }),
 };
@@ -37,10 +37,17 @@ function openEditor() {
   if (!Array.isArray(ED.data.questions)) ED.data.questions = [];
   H.phase = 'editor';
   $('#ed-title').value = ED.data.title || '';
+  $('#ed-guests').value = (ED.data.guests || []).join('\n');
+  updateGuestCount();
   $('#ed-add-type').innerHTML = Object.keys(TYPES).map((t) => `<option value="${t}">${TYPES[t].label}</option>`).join('');
   bindEditor();
   renderEditor();
   show('h-editor');
+}
+
+function updateGuestCount() {
+  const n = guestList(ED.data).length;
+  $('#ed-guests-count').textContent = n ? `${n} ${plural(n, 'osoba', 'osoby', 'osób')}` : 'pusta – ankiety „Kto z nas” użyją nicków graczy';
 }
 
 function closeEditor() {
@@ -53,6 +60,10 @@ function bindEditor() {
   if (ED.bound) return;
   ED.bound = true;
   $('#ed-title').oninput = () => { ED.data.title = $('#ed-title').value; };
+  $('#ed-guests').oninput = () => {
+    ED.data.guests = $('#ed-guests').value.split('\n').map((s) => s.trim()).filter(Boolean);
+    updateGuestCount();
+  };
   $('#ed-add').onclick = () => {
     const t = $('#ed-add-type').value;
     ED.data.questions.push(ED_DEFAULTS[t]());
@@ -107,7 +118,8 @@ function onEditorInput(e) {
     case 'radio': if (el.checked) q[k] = k === 'correct' && q.type === 'tf' ? v === 'true' : Number(v); break;
     case 'sel':
       q[k] = v;
-      if (k === 'mode') { renderEditor(); return; } // inne pola dla trybów pytania otwartego
+      if (k === 'who') delete q.players; // stary zapis players: true
+      if (k === 'mode' || k === 'who') { renderEditor(); return; } // inne pola zależne od wyboru
       break;
     default: if (v.trim() === '' && k !== 'q') delete q[k]; else q[k] = v;
   }
@@ -166,9 +178,14 @@ function typeFields(q, i) {
       return `<div class="ed-row">${fNum('Min', 'min', q.min)}${fNum('Max', 'max', q.max)}${fNum('Poprawna', 'correct', q.correct)}${fNum('Tolerancja ±', 'margin', q.margin, '5% zakresu')}${fNum('Krok', 'step', q.step, '1')}${fText('Jednostka', 'unit', q.unit, 'np. km')}</div>`;
     case 'order':
       return fLines('Elementy W POPRAWNEJ kolejności (każdy w nowej linii, 2–6)', 'items', q.items, 'Pierwszy\nDrugi\nTrzeci');
-    case 'poll':
-      return fBool('Opcje = imiona graczy („Kto z nas…?”)', 'players', q.players)
-        + (q.players ? '' : fLines('Opcje (każda w nowej linii)', 'answers', q.answers, 'Pizza\nSushi\nKebab'));
+    case 'poll': {
+      const who = POLL_WHO[q.who] ? q.who : (q.players ? 'players' : 'answers');
+      return `<div class="ed-row"><label class="ed-field"><span>Opcje do wyboru</span><select class="ed-input" data-k="who" data-kind="sel">
+          ${Object.entries(POLL_WHO).map(([m, l]) => `<option value="${m}" ${who === m ? 'selected' : ''}>${l}</option>`).join('')}
+        </select></label></div>`
+        + (who === 'answers' ? fLines('Opcje (każda w nowej linii)', 'answers', q.answers, 'Pizza\nSushi\nKebab')
+          : `<div class="ed-hint">${who === 'guests' ? 'Imiona z listy imprezowiczów (na górze edytora). Gdy lista jest pusta – nicki graczy.' : 'Opcjami będą nicki graczy, którzy dołączyli.'}</div>`);
+    }
     case 'cloud':
       return `<div class="ed-row">${fNum('Ile słów na osobę (1–5)', 'max', q.max, '1')}</div>`;
     case 'open':
@@ -247,6 +264,8 @@ function importQuiz(e) {
     if (!confirm(`Wczytać ${data.questions.length} pytań? Obecne pytania w edytorze zostaną zastąpione.`)) return;
     ED.data = data;
     $('#ed-title').value = data.title || '';
+    $('#ed-guests').value = (data.guests || []).join('\n');
+    updateGuestCount();
     renderEditor();
   };
   reader.readAsText(file);

@@ -33,8 +33,10 @@
     { type: "open", q: "Najlepszy tekst na toast?", mode: "host" }
     { type: "open", q: "Kto odkrył penicylinę?", mode: "judge", answer: "Alexander Fleming", accept: ["Fleming", "Alexander Fleming"] }
 
-  ANKIETA – bez punktów, wyniki jako wykres. "players: true" = opcjami są imiona graczy.
-    { type: "poll", q: "Kto z nas najpewniej spóźni się na własny ślub?", players: true }
+  ANKIETA – bez punktów, wyniki jako wykres.
+    who: "guests"  = opcjami są imiona z listy imprezowiczów (guests niżej),
+    who: "players" = opcjami są nicki graczy.
+    { type: "poll", q: "Kto z nas najpewniej spóźni się na własny ślub?", who: "guests" }
     { type: "poll", q: "Co zamawiamy?", answers: ["Pizza", "Sushi", "Kebab"] }
 
   OPCJE DLA KAŻDEGO PYTANIA:
@@ -51,6 +53,12 @@ window.QUIZ = {
   // domyślne czasy (sekundy) dla typów – można nadpisać w pojedynczym pytaniu przez time: ...
   times: { quiz: 20, tf: 15, type: 30, slider: 25, order: 40, poll: 20, cloud: 40, open: 60, vote: 30 },
   readTime: 4,   // sekundy na przeczytanie pytania (odliczanie 3-2-1 przed odpowiedziami)
+
+  // lista imprezowiczów – opcje w ankietach "Kto z nas…?" (who: "guests")
+  guests: [
+    "Ola", "Asia", "Dominik", "Filip", "Kacper", "Kasia", "Krystian", "Krzyś", "Mateusz",
+    "Matylda", "Mieszko", "Nadia", "Patryk", "Piotr", "Seweryn", "Stefan", "Tosia", "Wiktoria",
+  ],
 
   questions: [
     // ---------- QUIZ ----------
@@ -88,8 +96,8 @@ window.QUIZ = {
     { type: "cloud", q: "Z czym kojarzy Ci się dobra impreza? (do 3 słów)", max: 3 },
 
     // ---------- ANKIETA ----------
-    { type: "poll", q: "Kto z nas najpewniej spóźni się na własny ślub? 💍", players: true },
-    { type: "poll", q: "Kto z nas pierwszy zaśnie na tej imprezie? 😴", players: true },
+    { type: "poll", q: "Kto z nas najpewniej spóźni się na własny ślub? 💍", who: "guests" },
+    { type: "poll", q: "Kto z nas pierwszy zaśnie na tej imprezie? 😴", who: "guests" },
     { type: "poll", q: "Co zamawiamy na następną imprezę?", answers: ["Pizza 🍕", "Sushi 🍣", "Kebab 🥙", "Burgery 🍔"] },
 
     // ---------- PYTANIE OTWARTE ----------

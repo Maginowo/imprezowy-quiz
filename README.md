@@ -11,7 +11,7 @@ Gra: **https://maginowo.github.io/imprezowy-quiz/**
 - **Wpisz odpowiedź**: gracz wpisuje tekst. Wielkość liter i polskie znaki nie mają znaczenia.
 - **Suwak**: gracz wybiera liczbę. Im bliżej poprawnej, tym więcej punktów.
 - **Układanka**: gracz przeciąga elementy na właściwe miejsca.
-- **Ankieta**: bez punktów, wyniki jako wykres. Może być „Kto z nas…?”, wtedy opcjami są imiona graczy.
+- **Ankieta**: bez punktów, wyniki jako wykres. Może być „Kto z nas…?”, wtedy opcjami są imiona z **listy imprezowiczów** (`guests` w `questions.js` albo w edytorze) lub nicki graczy.
 - **Chmura słów**: bez punktów. Powtarzające się słowa rosną.
 - **Pytanie otwarte**: wszyscy piszą odpowiedź. Są trzy warianty:
   - **głosowanie graczy**: każdy głos daje autorowi 200 pkt,

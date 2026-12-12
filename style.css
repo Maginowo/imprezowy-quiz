@@ -351,3 +351,14 @@ textarea.ed-input { resize: vertical; }
 #lobby-words .big-input { border: 3px solid #d9d0f5; background: #f6f3ff; color: var(--ink); border-radius: 12px; }
 #lobby-words .big-input:focus { border-color: #7b4dff; outline: none; }
 #lobby-words .form-info { color: #7a6f99; }
+
+/* ---- lista imprezowiczów / ankiety z wieloma opcjami ---- */
+.poll-list.many { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.poll-list.many .poll-opt { padding: 8px 12px; font-size: clamp(16px, 1.6vw, 22px); }
+.vote-buttons.many { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.vote-buttons.many .vote-btn { font-size: 17px; padding: 12px 10px; }
+.vote-buttons.many .vote-btn .shape { display: none; }
+.ed-guests { background: rgba(255,255,255,.08); border-radius: 12px; padding: 10px 14px; }
+.ed-guests summary { cursor: pointer; font-weight: 700; }
+.ed-guests textarea { width: 100%; margin-top: 8px; box-sizing: border-box; }
+.ed-guests .ed-hint { color: #d8ccff; }

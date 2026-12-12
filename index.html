@@ -88,6 +88,11 @@
   <div class="ed-bar">
     <h1>✏️ Edytor pytań</h1>
     <label class="ed-title-label">Tytuł gry <input id="ed-title" class="ed-input" maxlength="60"></label>
+    <details class="ed-guests">
+      <summary>👥 Lista imprezowiczów (do ankiet „Kto z nas…?”) – <span id="ed-guests-count"></span></summary>
+      <textarea id="ed-guests" class="ed-input" rows="6" placeholder="Ola&#10;Asia&#10;Dominik"></textarea>
+      <div class="ed-hint">Każde imię w nowej linii. Gracze w ankiecie wybierają z tej listy, a nie z nicków.</div>
+    </details>
     <div class="ed-actions">
       <select id="ed-add-type" class="ed-input"></select>
       <button id="ed-add" class="btn small" type="button">+ Dodaj pytanie</button>

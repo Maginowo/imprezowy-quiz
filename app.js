@@ -178,9 +178,10 @@ function normalizeQuestion(raw, quiz) {
       break;
     }
     case 'poll': {
-      q.players = !!raw.players;
+      // who: 'guests' = lista imprezowiczów (QUIZ.guests), 'players' = nicki graczy, 'answers' = własne opcje
+      q.who = POLL_WHO[raw.who] ? raw.who : (raw.players ? 'players' : 'answers');
       q.answers = (Array.isArray(raw.answers) ? raw.answers : []).map((s) => String(s).trim()).filter(Boolean).slice(0, 12);
-      if (!q.players && q.answers.length < 2) return bad(raw, 'ankieta potrzebuje 2+ opcji albo players: true');
+      if (q.who === 'answers' && q.answers.length < 2) return bad(raw, 'ankieta potrzebuje 2+ opcji (albo who: "guests" / "players")');
       break;
     }
     case 'cloud':
@@ -220,11 +221,13 @@ function renderTypeFilters() {
 
 function refreshLobbyQuiz() {
   const quiz = getQuiz();
+  const g = guestList(quiz).length;
   $('#quiz-title').textContent = quiz.title || 'Quiz';
   document.title = $('#quiz-title').textContent;
   $('#q-source').textContent = isCustomQuiz()
     ? '✏️ Pytania z edytora (zapisane w tej przeglądarce)'
     : '📄 Pytania z pliku questions.js';
+  if (g) $('#q-source').textContent += ` · 👥 Lista imprezowiczów: ${g} ${plural(g, 'osoba', 'osoby', 'osób')}`;
   renderTypeFilters();
   updateQCount();
 }
@@ -607,7 +610,7 @@ function renderHostQuestion(q) {
       body.innerHTML = choiceGrid(q, false);
       break;
     case 'poll':
-      body.innerHTML = `<div class="poll-list">${H.pollOptions.map((o, i) =>
+      body.innerHTML = `<div class="poll-list ${H.pollOptions.length > 8 ? 'many' : ''}">${H.pollOptions.map((o, i) =>
         `<div class="poll-opt ${answerClass('poll', i)}"><span class="shape">${answerIcon('poll', i)}</span>${esc(o)}</div>`).join('')}</div>`
         + '<div class="sub-hint">Głosujcie na telefonach – tu nie ma złych odpowiedzi 😉</div>';
       break;
@@ -653,9 +656,7 @@ function nextQuestion() {
   H.cloud = new Map();
   H.entries = [];
   H.picked = new Set();
-  H.pollOptions = q.type === 'poll'
-    ? (q.players ? [...H.players.values()].map((p) => p.name).slice(0, 30) : q.answers)
-    : [];
+  H.pollOptions = q.type === 'poll' ? pollOptionsFor(q) : [];
   setQuestionHeader(q);
   $('#answer-count').textContent = '';
   if (q.read > 0) {
@@ -839,10 +840,32 @@ function resultMsg(p) {
   return m;
 }
 
+const POLL_WHO = { guests: 'Lista imprezowiczów', players: 'Nicki graczy', answers: 'Własne opcje' };
+
+function guestList(quiz) {
+  const seen = new Set();
+  return (Array.isArray(quiz && quiz.guests) ? quiz.guests : [])
+    .map((s) => String(s).trim()).filter(Boolean)
+    .filter((s) => { const k = norm(s); if (!k || seen.has(k)) return false; seen.add(k); return true; })
+    .slice(0, 40);
+}
+
+function pollOptionsFor(q) {
+  if (q.who === 'guests') {
+    const g = guestList(getQuiz());
+    if (g.length >= 2) return g;
+    // brak listy imprezowiczów → użyj nicków graczy
+  }
+  if (q.who === 'guests' || q.who === 'players') return [...H.players.values()].map((p) => p.name).slice(0, 40);
+  return q.answers;
+}
+
 function bars(options, counts, highlightMax) {
   const max = Math.max(1, ...counts);
   const top = Math.max(...counts);
-  const order = options.map((o, i) => i).sort((x, y) => counts[y] - counts[x]);
+  let order = options.map((o, i) => i).sort((x, y) => counts[y] - counts[x]);
+  // przy długiej liście (np. imprezowicze) pokaż tylko osoby z głosami, max 10
+  if (options.length > 8) order = order.filter((i) => counts[i] > 0).slice(0, 10);
   return `<div class="bars">${order.map((i) => `
     <div class="bar-row ${highlightMax && counts[i] === top && top > 0 ? 'winner' : ''}">
       <div class="bar-label">${highlightMax && counts[i] === top && top > 0 ? '👑 ' : ''}${esc(options[i])}</div>
@@ -1260,7 +1283,7 @@ function renderPlayerQuestion(d) {
       break;
     }
     case 'poll': {
-      body.innerHTML = `<div class="vote-buttons">${d.answers.map((txt, i) =>
+      body.innerHTML = `<div class="vote-buttons ${d.answers.length > 6 ? 'many' : ''}">${d.answers.map((txt, i) =>
         `<button class="vote-btn poll-btn ${answerClass('poll', i)}" data-i="${i}"><span class="shape">${answerIcon('poll', i)}</span>${esc(txt)}</button>`).join('')}</div>`;
       const btns = body.querySelectorAll('button');
       btns.forEach((btn) => {
